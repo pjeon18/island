@@ -2,6 +2,7 @@
 // changes who comes (game.ts HABITATS) and is painted here in the island's
 // palette. The tall grass habitat reuses the island's tuft drawing in scene.ts.
 import type { Habitat } from './game'
+import { caveMound, dungeonDoor } from './buildings'
 import { PAL, islandName, onIsland } from './island'
 import { piece } from './nature'
 import { Pix, bayer, hash2, hex } from './pixel'
@@ -111,31 +112,7 @@ function rocks(): HabitatArt {
 
 /** A rocky mound with a dark mouth: the cave (opens at 10 focused hours). */
 function cave(): HabitatArt {
-  const p = new Pix(24, 16)
-  for (let y = 0; y < 16; y++)
-    for (let x = 0; x < 24; x++) {
-      const dx = (x + 0.5 - 12) / 11.5
-      const dy = (y + 0.5 - 15) / 14
-      const d = dx * dx + dy * dy
-      if (d > 1) continue
-      let c = PAL.stone
-      if (dy < -0.55 && dx < 0.2) c = PAL.stoneLight
-      if (dx > 0.45) c = PAL.stoneDark
-      if (d > 0.84) c = hex('#5e5c58')
-      if (hash2(x, y, 31) < 0.08 && d < 0.8) c = PAL.stoneDark
-      // moss on top
-      if (y < 4 && d < 0.84 && hash2(x, y, 7) < 0.5) c = PAL.grassDark
-      p.set(x, y, c)
-    }
-  // the mouth: a dark arch, darker inside
-  for (let y = 7; y < 16; y++)
-    for (let x = 7; x < 17; x++) {
-      const dx = (x + 0.5 - 12) / 5
-      const dy = (y + 0.5 - 16) / 8.5
-      if (dx * dx + dy * dy > 1) continue
-      p.set(x, y, dx * dx + dy * dy > 0.6 ? hex('#3a3632') : hex('#1c1a18'))
-    }
-  return { img: p.toCanvas(), ax: 12, ay: 15, flat: false }
+  return caveMound() // repainted in buildings.ts (2026-12-01)
 }
 
 const cache: Partial<Record<Habitat, HabitatArt>> = {}
@@ -164,22 +141,5 @@ export function baitArt(food: string) {
 
 /** The dungeon gate: a stone doorway cut into the cliff beside the pier steps, with stairs going down. */
 export function paintGate(): { img: HTMLCanvasElement; ax: number; ay: number } {
-  const p = new Pix(14, 13)
-  const frame = PAL.stoneLight
-  const frame2 = PAL.stone
-  const dark = hex('#14110f')
-  const step = hex('#4a4038')
-  for (let y = 0; y < 13; y++)
-    for (let x = 0; x < 14; x++) {
-      const dx = (x + 0.5 - 7) / 7
-      const dy = (y + 0.5 - 7) / 7
-      const inArch = y >= 7 || dx * dx + dy * dy <= 1
-      if (!inArch) continue
-      const innerX = (x + 0.5 - 7) / 4.6
-      const innerY = (y + 0.5 - 8) / 5.2
-      const inside = y >= 8 ? x >= 3 && x <= 10 : innerX * innerX + innerY * innerY <= 1
-      if (!inside) p.set(x, y, x < 7 ? frame : frame2)
-      else p.set(x, y, y >= 10 && (y - 10) % 2 === 0 && x > 3 && x < 10 ? step : dark)
-    }
-  return { img: p.toCanvas(), ax: 7, ay: 12 }
+  return dungeonDoor() // repainted in buildings.ts (2026-12-01)
 }

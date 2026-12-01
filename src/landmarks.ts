@@ -4,6 +4,7 @@
 import { DecorArt } from './decor'
 import { ISLET, PAL, TUFT, onIsland } from './island'
 import { Pix, RGB, bayer, hex } from './pixel'
+import { pcHut } from './buildings'
 
 /** Where each landmark stands on Home Island (ground points, through onIsland like every fixed spot). */
 // (2026-11-12, Paul: the ruins sat on the island's rim and hung over the beach; 2026-11-18: the
@@ -41,7 +42,6 @@ const wallShade = hex('#d8ccb4')
 const roof = hex('#d8434c')
 const roofDark = hex('#a8303a')
 const roofLight = hex('#ee6a70')
-const door = hex('#4a78b8')
 const rubble = (x: number, y: number) => (bayer(x, y) > 0.5 ? PAL.stone : PAL.stoneDark)
 /** A soft, dithered shadow on the grass under a landmark, so it sits in the ground. */
 const shade = (p: Pix, cx: number, cy: number, rx: number, ry: number) => {
@@ -60,26 +60,9 @@ const blades = (p: Pix, pts: [number, number][]) => {
   }
 }
 function hut(restored: boolean): DecorArt {
+  // rebuilt: the Pokémon Center hut in buildings.ts (repainted 2026-12-01)
+  if (restored) return pcHut()
   const p = new Pix(30, 26)
-  if (restored) {
-    // walls, a red roof, a blue door and a round window
-    rect(p, 3, 12, 24, 13, (x) => (x > 22 ? wallShade : wall))
-    for (let y = 2; y < 13; y++) {
-      const half = Math.round(4 + (y - 2) * 1.2)
-      for (let x = 15 - half; x < 15 + half; x++) p.set(x, y, y < 4 ? roofLight : x > 15 + half - 3 ? roofDark : roof)
-    }
-    rect(p, 1, 12, 28, 1, roofDark)
-    rect(p, 12, 17, 6, 8, door)
-    rect(p, 13, 18, 4, 1, hex('#7aa4d8'))
-    rect(p, 5, 15, 4, 4, hex('#8fc8e8'))
-    rect(p, 21, 15, 4, 4, hex('#8fc8e8'))
-    // the white plate over the door
-    rect(p, 13, 13, 4, 3, hex('#ffffff'))
-    p.set(15, 14, roof)
-    outline(p, hex('#7a2a24'))
-    shade(p, 15, 25, 14, 1)
-    return { img: p.toCanvas(), ax: 15, ay: 25, r: 11, glow: { x: 0, y: -8, r: 22, rgb: '255, 210, 160' } }
-  }
   // ruined: the hut's back wall stands to about knee height with its doorway, the red roof lies
   // in pieces in front, and the round Poké Ball sign leans against the step
   const tops = [5, 7, 8, 6, 7, 9, 0, 0, 0, 0, 0, 8, 6, 5, 7, 4, 6, 5, 3, 4]

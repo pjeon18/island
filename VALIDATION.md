@@ -1,5 +1,9 @@
 # Validation
 
+## Buildings repainted (2026-12-01)
+- Each piece was drawn alone on grass at 6x and in place on Home at 13:00 and 22:00 at 5x. The hut reads as a Pokémon Center (the Poké Ball sign needed a dark ring to read), its windows and door glow at night, the windmill's sails turn and read as cloth, the stone lantern's window glows, the doorway sits in the cliff, and the cave matches the other rocks after its tones were darkened once.
+- `npx tsc --noEmit` and `npm run build` pass. Not checked on Frost Isle, Ember Cove or the sky island, where the stone takes their colours.
+
 ## Dungeon v3 (2026-12-01, docs/DUNGEON_V3.md)
 - **Fights and art** were built and checked by two helper agents; their notes and numbers are in `docs/DUNGEON_V3_FIGHTS.md` (autopilot runs, EXP, two-tab co-op) and `docs/DUNGEON_V3_ART.md` (before and after shots of every place).
 - **Floor generation:** 600 Pier Hollow floors had a pack on 72%, the shop on 33%, a switch on 31% and a talker on 57%; all six packs and all three talkers came up evenly. The stall is only placed where it cuts nothing off (a flood fill from the start with its tiles shut).

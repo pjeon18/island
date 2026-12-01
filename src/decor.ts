@@ -4,6 +4,7 @@
 import { PAL, onIsland } from './island'
 import { Pix, RGB, bayer, hex } from './pixel'
 import { piece } from './nature'
+import { stoneLantern, windmill as windmillArt } from './buildings'
 
 /** A decoration made of Flurmimon's pieces (2026-11-18): [name, x, y] on a w by h canvas. */
 function compose(w: number, h: number, parts: [string, number, number][], ax: number, ay: number, r: number): DecorArt {
@@ -167,40 +168,9 @@ function umbrella(): DecorArt {
   return { img: c, ax: 16, ay: 38, r: 5 }
 }
 
+// the stone lantern and the windmill were repainted in buildings.ts (2026-12-01)
 function lantern(): DecorArt {
-  const p = new Pix(12, 20)
-  const st = PAL.stone
-  for (let y = 12; y < 20; y++) for (let x = 4; x < 8; x++) p.set(x, y, x === 4 ? PAL.stoneLight : PAL.stone)
-  for (let x = 2; x < 10; x++) p.set(x, 19, PAL.stoneDark)
-  for (let x = 1; x < 11; x++) {
-    p.set(x, 2, PAL.stoneLight)
-    p.set(x, 3, st)
-  }
-  for (let x = 3; x < 9; x++) p.set(x, 1, PAL.stoneLight)
-  for (let y = 4; y < 10; y++) {
-    p.set(2, y, st)
-    p.set(9, y, PAL.stoneDark)
-    for (let x = 3; x < 9; x++) p.set(x, y, hex('#5c4a3a'))
-  }
-  for (let x = 2; x < 10; x++) p.set(x, 10, PAL.stoneDark)
-  for (let x = 3; x < 9; x++) p.set(x, 11, st)
-  outline(p, hex('#5d5a55'))
-  return {
-    img: p.toCanvas(),
-    ax: 6,
-    ay: 19,
-    r: 5,
-    glow: { x: 0, y: -12, r: 22, rgb: '255, 196, 120' },
-    live: (g, x, y, _t, night) => {
-      if (night <= 0.02) return
-      g.globalAlpha = night
-      g.fillStyle = '#ffe2a0'
-      g.fillRect(x - 3, y - 15, 6, 6)
-      g.fillStyle = '#fff6d6'
-      g.fillRect(x - 1, y - 13, 2, 2)
-      g.globalAlpha = 1
-    },
-  }
+  return stoneLantern()
 }
 
 function campfire(): DecorArt {
@@ -237,49 +207,7 @@ function campfire(): DecorArt {
 }
 
 function windmill(): DecorArt {
-  const p = new Pix(16, 30)
-  for (let y = 10; y < 30; y++) {
-    const half = 2 + Math.floor((y - 10) / 5)
-    for (let x = 8 - half; x <= 8 + half - 1; x++) p.set(x, y, x < 8 - half + 1 ? hex('#f3e7d2') : x > 8 + half - 2 ? hex('#c9b79a') : hex('#e6d6ba'))
-  }
-  for (let x = 5; x < 11; x++) {
-    p.set(x, 9, hex('#b0543c'))
-    p.set(x + (x < 8 ? 1 : -1), 8, hex('#c4654a'))
-  }
-  p.set(7, 7, hex('#c4654a'))
-  p.set(8, 7, hex('#c4654a'))
-  for (let y = 24; y < 30; y++) {
-    p.set(7, y, PAL.woodDark)
-    p.set(8, y, PAL.woodDark)
-  }
-  outline(p, hex('#7d6a52'))
-  return {
-    img: p.toCanvas(),
-    ax: 8,
-    ay: 29,
-    r: 7,
-    live: (g, x, y, t) => {
-      // four sails turning once every 14 seconds
-      const cx = x
-      const cy = y - 21
-      g.fillStyle = '#5a4634'
-      for (let s = 0; s < 4; s++) {
-        const a = (t / 14) * Math.PI * 2 + (s * Math.PI) / 2
-        for (let r = 1; r <= 9; r++) {
-          const px = Math.round(cx + Math.cos(a) * r)
-          const py = Math.round(cy + Math.sin(a) * r)
-          g.fillStyle = '#6b5440'
-          g.fillRect(px, py, 1, 1)
-          if (r > 3) {
-            g.fillStyle = '#fff7ea'
-            g.fillRect(Math.round(cx + Math.cos(a + 0.22) * r), Math.round(cy + Math.sin(a + 0.22) * r), 1, 1)
-          }
-        }
-      }
-      g.fillStyle = '#4a3a2c'
-      g.fillRect(cx - 1, cy - 1, 2, 2)
-    },
-  }
+  return windmillArt()
 }
 
 function snowman(): DecorArt {

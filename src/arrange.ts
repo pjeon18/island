@@ -145,7 +145,9 @@ export function createArrange(d: Deps) {
     if (!hutHere()) return false
     const h = hutSpot()
     if (hits(foot(art, x, y), { x: h.x, y: h.y, rx: 16, ry: 6 })) return true
-    return x > h.x - 17 && x < h.x + 17 && y > h.y - 26 && y <= h.y
+    // the hut's whole picture: nothing stands where its roof would hide it (sized from the art, 2026-12-01)
+    const a = hutArt()
+    return x > h.x - a.ax - 1 && x < h.x + a.img.width - a.ax + 1 && y > h.y - a.ay - 1 && y <= h.y
   }
   /** Can this decoration stand here: fully on land and clear of everything else? */
   function fits(slot: string, art: DecorArt, x: number, y: number) {
