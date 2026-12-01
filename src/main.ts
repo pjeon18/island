@@ -1001,9 +1001,11 @@ window.addEventListener('keydown', (e) => {
 let guardianC: Creature | null = null
 async function placeGuardian() {
   if (friendMode) return
-  // the gate dungeon's doorway, cut into the cliff to the right of the pier steps
+  // the gate dungeon's doorway, cut into the cliff to the right of the pier steps, with a strip of
+  // cliff between them (Paul, 2026-12-01: "not right next to the stairs"); further right the cliff
+  // rises and the arch would run into the lawn
   const d = scene.island.dock
-  scene.gate = { x: d.x + d.w + 7, y: d.y0 + 9 }
+  scene.gate = { x: d.x + d.w + 17, y: d.y0 + 9 }
 }
 /** The guardian waits at the bottom of the island's gate dungeon (stage 6). */
 /** "Lv11" or "Lv10 to Lv11": the party's level range, for sizing up a guardian. */
