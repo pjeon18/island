@@ -62,6 +62,17 @@ export const LINES = [
   { dex: 147, rarity: 'deep', islands: [] }, // Dratini, deep in Glacier Grotto
   { dex: 443, rarity: 'deep', islands: [] }, // Gible, deep in Ember Cove's crater
 
+  // ---------- mythicals of the Friend Island (2026-11-30, docs/FRIEND_ISLAND.md) ----------
+  // met only on the Friend Island and never pass by anywhere else; once caught they live there
+  { dex: 151, rarity: 'mythical', islands: [] }, // Mew, a rare natural spawn
+  { dex: 385, rarity: 'mythical', islands: [] }, // Jirachi, the wishing star lamp
+  { dex: 648, rarity: 'mythical', islands: [] }, // Meloetta, the music stage
+  { dex: 492, rarity: 'mythical', islands: [] }, // Shaymin, the gracidea bed
+  { dex: 494, rarity: 'mythical', islands: [] }, // Victini, the victory flag
+  { dex: 720, rarity: 'mythical', islands: [] }, // Hoopa, the ring arch
+  { dex: 251, rarity: 'mythical', islands: [] }, // Celebi, the time shrine
+  { dex: 719, rarity: 'mythical', islands: [] }, // Diancie, the crystal garden
+
   // ---------- hatched only (2026-11-12, docs/CONTENT_PLAN.md) ----------
   // babies from Day Care pairs, Wooper's Togepi, and expedition eggs; they never pass by
   { dex: 172, rarity: 'baby', islands: [] }, // Pichu (from a Pikachu-line pair)

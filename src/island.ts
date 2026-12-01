@@ -81,6 +81,7 @@ export const TUFT = { out: '#24602c', dark: '#3b8735', mid: '#4fa13f', light: '#
 export function useIsland(id: string) {
   islandId = id
   LOBES = scaleLobes([...BASE_LOBES, ...(EXTRA_LOBES[id] ?? [])])
+  if (id === 'sky') return useSky()
   // Home's greens are Flurmimon's grass tiles' own, so tufts, shading and ruins match the ground
   if (id === 'home') Object.assign(PAL, { grassLight: hex('#a3da9a'), grass: hex('#89cf7e'), grassDark: hex('#5ebe50'), grassDeep: hex('#469b39') })
   if (id === 'ember') return useEmber()
@@ -93,6 +94,31 @@ export function useIsland(id: string) {
   }
   for (const [k, v] of Object.entries(F)) PAL[k as keyof typeof PAL] = hex(v!)
   Object.assign(TUFT, { out: '#6d8aa6', dark: '#a9c2d8', mid: '#c9dbea', light: '#f4f9fd' })
+}
+
+/**
+ * The Friend Island (Paul, 2026-11-30: "dreamy, floating in the sky, a light pink sky"): pastel mint
+ * grass with a cream rim, lavender rock underneath, and the sky where the sea would be. Its shape is
+ * its own, wider than Home and less tall, so the rock can hang below it.
+ */
+const SKY_LOBES: [number, number, number, number][] = [
+  [120, 76, 98, 38],
+  [58, 84, 44, 28],
+  [182, 82, 44, 28],
+  [116, 56, 58, 24],
+]
+function useSky() {
+  LOBES = SKY_LOBES
+  const K: Partial<Record<keyof typeof PAL, string>> = {
+    dusk: '#f8cfe0', abyss: '#efb8d0', deep: '#f8cfe0', sea: '#f8cfe0', foam: '#ffffff',
+    sandLight: '#fff6f9', sand: '#fde8f0', sandDark: '#f3d3e2',
+    cliffTop: '#e6d6f2', earth: '#c3afdf', earthDark: '#a28dc8', earthWet: '#7a67a8',
+    grassLight: '#c6f2cf', grass: '#a6e3b8', grassDark: '#84cfa0', grassDeep: '#69b98c',
+    leaf: '#e889b4', leafMid: '#f4a8ca', leafLight: '#ffd0e4', leafDeep: '#c4628f', trunk: '#8c6a7a', trunkDark: '#6a4a5c',
+    stone: '#c9bde0', stoneLight: '#e6ddf4', stoneDark: '#9a8cbc',
+  }
+  for (const [k, v] of Object.entries(K)) PAL[k as keyof typeof PAL] = hex(v!)
+  Object.assign(TUFT, { out: '#4f9a78', dark: '#69b98c', mid: '#84cfa0', light: '#c6f2cf' })
 }
 
 /** Ember Cove (L2): black sand, red earth, dry olive grass, a warmer sea. */
@@ -200,6 +226,7 @@ export interface IslandLayout {
  * ground's tufts and flowers stay off them.
  */
 export function buildIsland(keepClear: { x: number; y: number; r: number }[] = []): IslandLayout {
+  if (islandId === 'sky') return buildSky(keepClear)
   groundTiles()
   const top = new Uint8Array(W * H)
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) top[y * W + x] = inTop(x, y) ? 1 : 0
@@ -558,6 +585,186 @@ export function buildIsland(keepClear: { x: number; y: number; r: number }[] = [
   return { base: p.toCanvas(), floatBase: fp.toCanvas(), top, edge, footprint, grassPatch, tree, bush, dock, lantern, boat, walkable, blockers, shoreline }
 }
 
+// ---------- the Friend Island (2026-11-30) ----------
+/** Soft cumulus banks in the sky, behind the island: lobes of white with a pink underside. */
+const SKY_CLOUDS: [number, number, number][] = [
+  [28, 150, 1], [62, 160, 0.8], [214, 146, 1.1], [184, 158, 0.75], [24, 30, 0.8], [216, 26, 0.9], [196, 112, 0.6], [16, 102, 0.6],
+]
+function paintCloud(p: Pix, cx: number, cy: number, k: number, top?: Uint8Array) {
+  const lobes = [[-12, 1, 7], [-4, -3, 9], [6, -1, 8], [13, 2, 6], [0, 3, 8]].map(([x, y, r]) => [cx + x * k, cy + y * k, r * k])
+  const inC = (x: number, y: number) => lobes.some(([lx, ly, r]) => (x - lx) ** 2 + ((y - ly) * 1.25) ** 2 < r * r)
+  for (let y = Math.floor(cy - 16 * k); y <= cy + 10 * k; y++)
+    for (let x = Math.floor(cx - 22 * k); x <= cx + 22 * k; x++) {
+      if (x < 6 || y < 6 || x >= W - 6 || y >= H - 6 || !inC(x, y) || top?.[y * W + x]) continue
+      // a flat base: nothing below the middle line, which reads as a cloud bank, not a ball
+      if (y > cy + 5 * k) continue
+      const under = !inC(x, y + 2) || y > cy + 3 * k
+      const lit = !inC(x - 1, y - 2)
+      p.set(x, y, under ? hex('#f3d2e2') : lit ? hex('#ffffff') : hex('#fdeef4'))
+    }
+}
+function buildSky(keepClear: { x: number; y: number; r: number }[]): IslandLayout {
+  groundTiles()
+  const top = new Uint8Array(W * H)
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) top[y * W + x] = inTop(x, y) ? 1 : 0
+  const edge = distanceField(top, W, H)
+  const T = (x: number, y: number) => x >= 0 && y >= 0 && x < W && y < H && top[y * W + x] === 1
+  // the rock hanging under the island: deepest in the middle, a few pixels at the ends
+  const bottom = new Int16Array(W).fill(-1)
+  let xmin = W
+  let xmax = 0
+  for (let x = 0; x < W; x++)
+    for (let y = 0; y < H; y++)
+      if (T(x, y)) {
+        bottom[x] = y
+        xmin = Math.min(xmin, x)
+        xmax = Math.max(xmax, x)
+      }
+  const under = new Uint8Array(W * H) // k = k px under the grass's lowest edge
+  const depthAt = new Uint8Array(W)
+  for (let x = xmin; x <= xmax; x++) {
+    if (bottom[x] < 0) continue
+    const t = (x - xmin) / Math.max(1, xmax - xmin)
+    const bell = Math.sin(t * Math.PI) ** 1.4
+    const jag = (noise(x / 5, 0, 31) - 0.5) * 10 * bell + (noise(x / 2, 0, 37) - 0.5) * 3
+    const d = Math.max(3, Math.round(5 + 40 * bell + jag))
+    depthAt[x] = d
+    for (let k = 1; k <= d; k++) {
+      const y = bottom[x] + k
+      if (y < H - 4 && !top[y * W + x]) under[y * W + x] = k
+    }
+  }
+  const footprint = new Uint8Array(W * H)
+  for (let i = 0; i < W * H; i++) footprint[i] = top[i] || under[i] ? 1 : 0
+
+  const p = new Pix(W, H)
+  // the sky: one light pink everywhere, the page's colour, so no frame shows; clouds behind
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) p.set(x, y, PAL.dusk)
+  for (const [cx, cy, k] of SKY_CLOUDS) paintCloud(p, cx, cy, k, footprint)
+
+  // the underside: a lit soil lip, then lavender rock in a few clean regions, lit from the top left
+  // and darker toward the bottom right and the tip, with thin cracks, and its darkest tone as the
+  // outline (2026-11-30: stripes read as a layered cake)
+  const rockLight = hex('#dccbee')
+  const crystal = hex('#ff8fc8')
+  const crystalMid = hex('#ffb8dc')
+  const crystalLight = hex('#fff0f8')
+  const crystalDark = hex('#d0609e')
+  const cxm = (xmin + xmax) / 2
+  const hw = Math.max(1, (xmax - xmin) / 2)
+  for (let y = 0; y < H; y++)
+    for (let x = 0; x < W; x++) {
+      const k = under[y * W + x]
+      if (!k) continue
+      const d = depthAt[x]
+      const tip = k === d || !under[(y + 1) * W + x]
+      const rightEdge = !footprint[y * W + x + 1]
+      const leftEdge = !footprint[y * W + x - 1]
+      const u = k / Math.max(1, d)
+      const shade = 0.5 + ((x - cxm) / hw) * 0.32 + u * 0.42 + (noise(x / 10, y / 7, 41) - 0.5) * 0.34
+      let c: RGB = shade < 0.5 ? rockLight : shade < 0.78 ? PAL.earth : shade < 0.98 ? PAL.earthDark : PAL.earthWet
+      if (k === 1) c = PAL.cliffTop
+      else if (k === 2) c = x < cxm ? rockLight : PAL.earth
+      else if (Math.abs(noise(x / 7, y / 11, 53) - 0.5) < 0.025 && u > 0.2) c = PAL.earthDark // a thin crack
+      if (tip || rightEdge) c = PAL.earthWet
+      else if (leftEdge && k > 1) c = PAL.earthDark
+      p.set(x, y, c)
+    }
+  // pink crystals in small clusters, set in the rock; then mint vines hanging from the lip
+  let seed = 11
+  const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647
+  const crystalAt = (x: number, y: number, h: number) => {
+    // a pointed prism: a lit left face, a darker right face, a white glint
+    for (let j = 0; j < h; j++) {
+      const w = j === 0 ? 1 : 2
+      for (let i = 0; i < w; i++) p.set(x + i, y + j, i === 0 ? crystalMid : crystal)
+    }
+    p.set(x, y, crystalLight)
+    p.set(x + 1, y + h - 1, crystalDark)
+  }
+  for (let n = 0, tries = 0; n < 6 && tries < 600; tries++) {
+    const x = Math.round(xmin + 16 + rnd() * (xmax - xmin - 32))
+    const k = 5 + Math.floor(rnd() * Math.max(1, depthAt[x] - 12))
+    const y = bottom[x] + k
+    if (![0, 2, 4, 6].every((dx) => under[(y + 5) * W + x + dx] && under[(y - 1) * W + x + dx])) continue
+    crystalAt(x, y, 4)
+    crystalAt(x + 3, y + 1, 5)
+    if (rnd() < 0.6) crystalAt(x + 6, y + 2, 3)
+    n++
+  }
+  for (let n = 0, tries = 0; n < 9 && tries < 400; tries++) {
+    const x = Math.round(xmin + 8 + rnd() * (xmax - xmin - 16))
+    if (bottom[x] < 0 || depthAt[x] < 8) continue
+    const len = 3 + Math.floor(rnd() * 7)
+    for (let k = 1; k <= len; k++) p.set(x + (k > 4 && k % 3 === 0 ? 1 : 0), bottom[x] + k, k === len ? hex('#c6f2cf') : hex('#69b98c'))
+    n++
+  }
+
+  // the top: a thin cream rim, then the pastel lawn (the same grass tiles in the island's greens)
+  for (let y = 0; y < H; y++)
+    for (let x = 0; x < W; x++) {
+      if (!T(x, y)) continue
+      const e = edge[y * W + x]
+      const rimW = 1.6 + noise(x / 9, y / 9, 7) * 1.2
+      if (e <= rimW) {
+        p.set(x, y, e <= 1 ? PAL.sandLight : PAL.sandDark)
+        continue
+      }
+      // one light lawn, a soft band inside the rim, and shade only along the south-east edge (no
+      // noise blobs: they read as ghostly mounds up here)
+      const toward = ((x - 120) / 100) * 0.45 + ((y - 78) / 46) * 0.75
+      const rimShade = Math.max(0, toward) * Math.max(0, 1 - e / 14)
+      const t = (rimShade > 0.32 ? groundDark : rimShade > 0.16 || e <= rimW + 1.5 ? groundMid : groundLight).data
+      const j = ((y & 15) * 16 + (x & 15)) * 4
+      p.set(x, y, [t[j], t[j + 1], t[j + 2]])
+    }
+
+  const tree = { x: 82, y: 62 }
+  const busy = [...keepClear, { ...tree, r: 26 }]
+  const open = (x: number, y: number, pad = 0) => T(x, y) && edge[y * W + x] > 7 + pad && !busy.some((b) => Math.hypot(x - b.x, (y - b.y) * 1.4) < b.r * 0.75 + pad)
+  const scatter = (names: string[], n: number, pad: number) => {
+    for (let k = 0, tries = 0; tries < 1500 && k < n; tries++) {
+      const x = Math.round(20 + rnd() * 200)
+      const y = Math.round(34 + rnd() * 90)
+      if (!open(x, y, pad)) continue
+      const im = particle(names[k % names.length])
+      blit(p, im, x - (im.width >> 1), y - im.height + 1)
+      k++
+    }
+  }
+  scatter(['tuft'], 22, 0)
+  scatter(['small1', 'small2', 'small4', 'small0'], 16, 1)
+  scatter(['flower1', 'flower3'], 3, 4)
+
+  const off = { x: -40, y: -40 }
+  const blockers: { x: number; y: number; r: number }[] = []
+  const walkable = (x: number, y: number) => {
+    x = Math.round(x)
+    y = Math.round(y)
+    if (!T(x, y) || edge[y * W + x] < 5) return false
+    if (Math.hypot((x - tree.x) / 2.2, y - tree.y) < 8) return false
+    for (const b of blockers) if (b.r && Math.hypot((x - b.x) / 1.3, y - b.y) < b.r + 3) return false
+    return true
+  }
+  const base = p.toCanvas()
+  return {
+    base,
+    floatBase: base,
+    top,
+    edge,
+    footprint,
+    grassPatch: { ...off, r: 0 },
+    tree,
+    bush: off,
+    dock: { x: -60, y0: -40, y1: -40, w: 0 },
+    lantern: off,
+    boat: off,
+    walkable,
+    blockers,
+    shoreline: [],
+  }
+}
+
 // ---------- props (drawn per frame so they y-sort with the Pokémon) ----------
 
 /**
@@ -567,7 +774,8 @@ export function buildIsland(keepClear: { x: number; y: number; r: number }[] = [
  */
 export function paintTree(): { img: HTMLCanvasElement; ax: number; ay: number } {
   const name =
-    islandId === 'frost' ? 'tree-snow'
+    islandId === 'sky' ? 'tree-pink'
+    : islandId === 'frost' ? 'tree-snow'
     : islandId === 'ember' ? 'palm-coco'
     : ({ spring: 'tree-pink', summer: 'tree-green', autumn: 'tree-orange', winter: 'tree-snowcap' } as Record<string, string>)[currentSeason] ?? 'tree-green'
   const img = piece(name)

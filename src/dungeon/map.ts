@@ -36,8 +36,8 @@ export interface Prop {
   x: number
   y: number
 }
-// stairs, traps, pots, chests, levers, shrines and the miniboss are placed by the floor generator (gen.ts)
-export type EntityKind = 'start' | 'exit' | 'enemy' | 'boss' | 'stairs' | 'trap' | 'chest' | 'pot' | 'miniboss' | 'lever' | 'shrine'
+// stairs, traps, pots, chests, levers, shrines, the miniboss and a rare caged Pokémon are placed by the floor generator (gen.ts)
+export type EntityKind = 'start' | 'exit' | 'enemy' | 'boss' | 'stairs' | 'trap' | 'chest' | 'pot' | 'miniboss' | 'lever' | 'shrine' | 'prison'
 // boulders (cave): a plate that rolls a boulder down a warned line; ice (Glacier): a slick patch
 export type TrapKind = 'spikes' | 'spores' | 'alarm' | 'boulders' | 'ice'
 export interface Entity {
@@ -50,6 +50,7 @@ export interface Entity {
   trap?: TrapKind
   big?: boolean // a big chest (a monster house's, or the deepest floor's)
   free?: boolean // a wooden supply crate (2026-11-18)
+  holdsKey?: boolean // the iron chest with the key to the floor's cage (2026-11-30)
   phase?: number // spikes: where in the cycle they start (a vault's gate spikes move together)
   dir?: 'h' | 'v' // boulders: the line they roll along
 }
@@ -178,6 +179,28 @@ const THEMES: Record<Theme, ThemePal> = {
   shore: { floor: hex('#ead09a'), floor2: hex('#d4b47a'), floorDot: hex('#f5e2ad'), top: hex('#2f6e30'), face: hex('#5a3a24'), face2: hex('#42291a'), edge: hex('#1d3320'), water: hex('#3a9ad0'), water2: hex('#8fd6ee'), grass: hex('#5ebe50'), grassDark: hex('#469b39') },
   ice: { floor: hex('#c8d8e8'), floor2: hex('#bccee2'), floorDot: hex('#dce8f4'), top: hex('#7f97b4'), face: hex('#9ab0ca'), face2: hex('#8aa2be'), edge: hex('#4d6582'), water: hex('#2f6fae'), water2: hex('#4083c0'), grass: hex('#a9c2d8'), grassDark: hex('#8eaac4') },
 }
+
+/**
+ * The cage a Pokémon is held in (2026-11-30): iron bars on a stone slab in the caves, poles of the
+ * woods' own wood lashed with rope outdoors. Each ramp runs light, mid, dark; the dark is the outline.
+ */
+export interface CageTones {
+  wood: boolean
+  bar: [string, string, string]
+  base: [string, string, string]
+  rope?: [string, string]
+  snow?: string // the snowy woods: snow along the top beam
+}
+const CAGES: Record<Theme, CageTones> = {
+  cave: { wood: false, bar: ['#c4beb4', '#7e786e', '#2e2a26'], base: ['#6a6056', '#4e443b', '#241e1a'] },
+  forest: { wood: true, bar: ['#a8764a', '#7a5232', '#3c2a1c'], base: ['#8a6a44', '#5a4630', '#2a1e14'], rope: ['#e8d8a8', '#a08c5c'] },
+  ice: { wood: false, bar: ['#e4eef8', '#8ea6c4', '#34465e'], base: ['#b8cade', '#9ab0ca', '#4d6582'] },
+  volcano: { wood: false, bar: ['#b8988a', '#6e5850', '#241a16'], base: ['#5a463e', '#3a2a24', '#140d0b'] },
+  meadow: { wood: true, bar: ['#b07c4c', '#7a5232', '#3c2a1c'], base: ['#9a7048', '#6a4a2c', '#2a1e14'], rope: ['#e8d8a8', '#a08c5c'] },
+  snowwood: { wood: true, bar: ['#a08268', '#6e5646', '#3a2c24'], base: ['#8a7058', '#5e4a3c', '#2c2018'], rope: ['#e8dcc0', '#9a8a68'], snow: '#f8fbfd' },
+  shore: { wood: true, bar: ['#cc9e66', '#8c5f3a', '#42291a'], base: ['#b08458', '#7a5232', '#42291a'], rope: ['#f0e0b0', '#a88c58'] },
+}
+export const cageTones = (theme: Theme) => CAGES[theme]
 
 /** An outdoor tile: Flurmimon's ground, tall grass on it, water with a pale rim, or the woods. */
 function outdoorTile(theme: Theme, t: T, v: number, faceBelow: boolean): HTMLCanvasElement {

@@ -8,7 +8,75 @@
 // friendship evolutions. Choices (befriend, feed, stones, party, decorations)
 // happen between sessions, and evolutions play out while you focus.
 
-export type Rarity = 'starter' | 'common' | 'uncommon' | 'rare' | 'deep' | 'baby'
+export type Rarity = 'starter' | 'common' | 'uncommon' | 'rare' | 'deep' | 'baby' | 'mythical'
+/**
+ * Lamp reach (Paul, 2026-11-30: "modes of strength, not brightness but its reach"): how far a lamp's
+ * light spreads at night. Near comes with the lamp; Wide and Far are bought once per lamp with a few
+ * shells, then you can switch freely.
+ */
+export const REACH = [
+  { id: 'near', name: 'Near', mult: 1, price: 0 },
+  { id: 'wide', name: 'Wide', mult: 1.5, price: 40 },
+  { id: 'far', name: 'Far', mult: 2, price: 80 },
+] as const
+export const LAMPS = new Set(['lantern', 'campfire', 'aurora', 'xmastree', 'bonfire', 'stringlights', 'paperlanterns', 'wishstar'])
+/**
+ * Mail (Paul, 2026-11-30): everything that arrives, kept in Friends → Mail. Unread ones wash up on
+ * the beach as a bottle. Waves and invites, which show a line at once, arrive already read.
+ */
+export interface MailItem {
+  id: number
+  t: number
+  kind: 'gift' | 'trade' | 'mark' | 'wave' | 'invite' | 'holiday' | 'wish'
+  from: string
+  text: string
+  dex?: number
+  /** A decoration to place from the letter (the holiday tree). */
+  place?: string
+  read?: boolean
+  /** Arrives once: a second letter with the same key is dropped (a trade's offer or answer). */
+  key?: string
+}
+export const MAIL_MAX = 60
+/**
+ * The Friend Island (Paul, 2026-11-30; docs/FRIEND_ISLAND.md): a sky island for studying with
+ * friends. It keeps its own decorations, the mythicals that live there, and what its wishes count.
+ * Your save stays on your home island while you are up there, so visitors and finds wait at home.
+ */
+export interface FriendIsland {
+  unlocked?: boolean // opens when you have a friend
+  told?: boolean // Wooper said so once
+  decor: { owned: string[]; slots: Record<string, string | null>; pos?: Record<string, { x: number; y: number }> }
+  residents: { id: string; dex: number; level: number; shiny?: boolean; t: number }[] // mythicals, who never leave
+  days: string[] // days you came up (Celebi's wish)
+  minutes: number // focused minutes up here (Diancie's wish)
+  together: number // focused minutes up here with a friend (Jirachi's wish)
+  crowd: number // the most friends here at once (Meloetta's wish)
+  guests: string[] // friends who have visited, by id (Hoopa's wish)
+  gifts: number // gifts sent to friends (Shaymin's wish)
+  coop: number // dungeons cleared with a friend (Victini's wish)
+  granted: string[] // wishes come true (their decorations are yours)
+  sessions: number // sessions finished up here, for Mew's odds and the wishes' encounters
+  /** A mythical drifting over the island right now, waiting for a throw: it leaves after three break-frees. */
+  encounter?: { dex: number; level: number; tries: number; shiny?: boolean }
+}
+/**
+ * The wishes (docs/FRIEND_ISLAND.md): each one a goal about studying with friends; coming true
+ * gives a decoration, and with it placed the mythical may come after a session up here. Mew has no
+ * wish: it drifts by now and then on its own.
+ */
+export const WISHES: { dex: number; decor: string; decorName: string; goal: string; unit: string; need: number; have: (f: FriendIsland) => number }[] = [
+  { dex: 385, decor: 'wishstar', decorName: 'wishing star lamp', goal: 'Focus 10 hours with friends on a Friend Island.', unit: 'hours', need: 10, have: (f) => Math.floor(f.together / 60) },
+  { dex: 648, decor: 'musicstage', decorName: 'music stage', goal: 'Have three friends on your Friend Island at once.', unit: 'friends', need: 3, have: (f) => f.crowd },
+  { dex: 492, decor: 'gracidea', decorName: 'gracidea bed', goal: 'Send 10 gifts to friends.', unit: 'gifts', need: 10, have: (f) => f.gifts },
+  { dex: 494, decor: 'victoryflag', decorName: 'victory flag', goal: 'Clear a dungeon with a friend.', unit: 'clears', need: 1, have: (f) => f.coop },
+  { dex: 720, decor: 'ringarch', decorName: 'ring arch', goal: 'Have three different friends visit your Friend Island.', unit: 'friends', need: 3, have: (f) => f.guests.length },
+  { dex: 251, decor: 'timeshrine', decorName: 'time shrine', goal: 'Come up to a Friend Island on seven different days.', unit: 'days', need: 7, have: (f) => f.days.length },
+  { dex: 719, decor: 'crystalgarden', decorName: 'crystal garden', goal: 'Focus 20 hours on a Friend Island.', unit: 'hours', need: 20, have: (f) => Math.floor(f.minutes / 60) },
+]
+export const MEW_ODDS = 1 / 40 // a finished session up here; twice that with a friend
+export const WISH_ODDS = 1 / 12 // a finished session up here, per granted wish with its decoration placed
+export const FRIEND_SLOTS = Array.from({ length: 20 }, (_, i) => ({ id: `f${i + 1}`, x: 60 + (i % 7) * 20, y: 72 + Math.floor(i / 7) * 26 }))
 export interface Evolution {
   dex: number
   level?: number
@@ -272,7 +340,7 @@ export interface Save {
   mons: Mon[]
   session: Session | null
   days: Record<string, number> // local date → focused minutes
-  settings: { length: number | null; detector: boolean; sound?: boolean; music?: boolean; volume?: number; custom?: number; alarm?: boolean; notifyAsked?: boolean; layout?: 'float' | 'rail' | 'boxed' }
+  settings: { length: number | null; detector: boolean; sound?: boolean; music?: boolean; volume?: number; muted?: boolean; boxSort?: 'new' | 'level' | 'dex'; custom?: number; alarm?: boolean; notifyAsked?: boolean; layout?: 'float' | 'rail' | 'boxed' }
   seen: number[] // species that have visited or that you have raised
   caught: number[] // species you have owned
   shells: number
@@ -309,6 +377,11 @@ export interface Save {
   partner?: string // your starter: it lives on every island
   parties: Partial<Record<IslandId, string[]>> // other islands' residents while you are away from them
   upgrades: string[] // island upgrades bought with Star Pieces (UPGRADES)
+  lamps?: Record<string, { on: number; owned: number }> // each lamp's reach: the one in use and the furthest bought (REACH, 2026-11-30)
+  holidayGift?: number // the year the Christmas tree came as a gift (2026-11-30)
+  hutAt?: { x: number; y: number } // where the rebuilt hut stands, once moved in arrange mode (2026-11-30)
+  mail?: MailItem[] // what friends sent, and the holiday gift, newest last (Mail, 2026-11-30)
+  friend?: FriendIsland // the Friend Island (docs/FRIEND_ISLAND.md, 2026-11-30)
   restored?: string[] // landmarks restored (RESTORE, docs/CONTENT_PLAN.md L1)
   dexPaid?: string[] // Pokédex milestones already paid, as `${island}:${percent}` (L5)
   extraSlots?: number // decoration spots from Pokédex milestones (decor.ts SLOTS milestone)
@@ -326,7 +399,7 @@ export interface Save {
   sailorWeek?: number // the week the pier's sailor last traded (L3)
   togetherEgg?: number // minutes focused with a friend toward the next Together egg (L12)
   togetherWeek?: { week: number; min: number } // minutes with friends this week; 600 lights the festival
-  guestbook?: { name: string; t: number }[] // friends who signed your signpost (L12)
+  guestbook?: { name: string; t: number; text?: string }[] // friends who signed your signpost (L12), with a message since 2026-11-30
   togetherMin?: number // focused minutes with a friend; they count twice toward restoration
   deepTries: Record<string, number> // failed throws at each dungeon's special Pokémon (each makes the next likelier)
 }
@@ -436,7 +509,7 @@ export const BALLS: { id: Ball; name: string; price: number; mult: number }[] = 
   { id: 'great-ball', name: 'Great Ball', price: 15, mult: 1.5 },
   { id: 'ultra-ball', name: 'Ultra Ball', price: 30, mult: 2 },
 ]
-const CATCH_BASE: Record<Rarity, number> = { common: 0.7, uncommon: 0.5, rare: 0.35, starter: 0.3, deep: 0.25, baby: 0.5 }
+const CATCH_BASE: Record<Rarity, number> = { common: 0.7, uncommon: 0.5, rare: 0.35, starter: 0.3, deep: 0.25, baby: 0.5, mythical: 0.16 }
 
 export const SAVE_KEY = 'island-save-v1'
 const KEY = SAVE_KEY
@@ -911,6 +984,91 @@ export class Game {
     this.persist()
     return true
   }
+  /** The Friend Island's state, made on first use. */
+  get friendIsland(): FriendIsland {
+    return (this.save.friend ??= { decor: { owned: [], slots: {}, pos: {} }, residents: [], days: [], minutes: 0, together: 0, crowd: 0, guests: [], gifts: 0, coop: 0, granted: [], sessions: 0 })
+  }
+  /** Wishes whose goals are met now: their decorations become yours. Returns the new ones. */
+  grantWishes() {
+    const f = this.friendIsland
+    const out = WISHES.filter((w) => !f.granted.includes(String(w.dex)) && w.have(f) >= w.need)
+    for (const w of out) {
+      f.granted.push(String(w.dex))
+      if (!f.decor.owned.includes(w.decor)) f.decor.owned.push(w.decor)
+    }
+    if (out.length) this.persist()
+    return out
+  }
+  /** The odds of a throw at the mythical up here, before the throw. */
+  mythChance(ball: Ball, quality = 0.5) {
+    const e = this.friendIsland.encounter
+    const mult = BALLS.find((b) => b.id === ball)?.mult ?? 1
+    return Math.min(0.9, (0.16 + (e?.tries ?? 0) * 0.08) * mult * (0.7 + 0.6 * quality))
+  }
+  /** A throw at the mythical up here: it joins the Friend Island for good, or breaks free (three times and it leaves). */
+  throwMyth(ball: Ball, quality = 0.5, rand = Math.random) {
+    const f = this.friendIsland
+    const e = f.encounter
+    if (!e || this.save.balls[ball] <= 0) return null
+    const chance = this.mythChance(ball, quality)
+    this.save.balls[ball]--
+    const caught = rand() < chance
+    const shakes = caught ? 3 : Math.floor(rand() * 3)
+    if (!caught) {
+      e.tries++
+      const fled = e.tries >= 3
+      if (fled) f.encounter = undefined
+      this.persist()
+      return { caught, shakes, fled }
+    }
+    const s = this.save
+    if (!s.seen.includes(e.dex)) s.seen.push(e.dex)
+    const isNew = !s.caught.includes(e.dex)
+    if (isNew) s.caught.push(e.dex)
+    f.residents.push({ id: `myth${e.dex}-${this.now().toString(36)}`, dex: e.dex, level: e.level, shiny: e.shiny, t: this.now() })
+    f.encounter = undefined
+    this.newSpeciesStar(isNew)
+    this.persist()
+    return { caught, shakes, fled: false }
+  }
+  /** Keep a letter in Mail. */
+  addMail(m: Omit<MailItem, 'id' | 't'>) {
+    const list = (this.save.mail ??= [])
+    if (m.key && list.some((x) => x.key === m.key)) return false
+    const id = (list[list.length - 1]?.id ?? 0) + 1
+    list.push({ ...m, id, t: this.now() })
+    if (list.length > MAIL_MAX) list.splice(0, list.length - MAIL_MAX)
+    this.persist()
+    return true
+  }
+  get unreadMail() {
+    return (this.save.mail ?? []).some((m) => !m.read)
+  }
+  /** Opening Mail: everything in it is read. */
+  readMail() {
+    let changed = false
+    for (const m of this.save.mail ?? []) if (!m.read) (m.read = true), (changed = true)
+    if (changed) this.persist()
+  }
+  /** How far this lamp's light reaches at night, as a multiple of its own. */
+  lampReach(id: string) {
+    return REACH[this.save.lamps?.[id]?.on ?? 0]?.mult ?? 1
+  }
+  /** Use a reach for a lamp, buying it first if it isn't yours yet. 'ok', 'shells' or 'session'. */
+  setLampReach(id: string, level: number) {
+    const s = this.save
+    const cur = (s.lamps ??= {})[id] ?? { on: 0, owned: 0 }
+    if (level > cur.owned) {
+      if (s.session) return 'session'
+      const cost = REACH[level].price - REACH[cur.owned].price // each price is the reach's total
+      if (!this.spendShells(cost)) return 'shells'
+      cur.owned = level
+    }
+    cur.on = level
+    s.lamps[id] = cur
+    this.persist()
+    return 'ok'
+  }
   spendShells(n: number) {
     if (this.save.shells < n) return false
     this.save.shells -= n
@@ -995,13 +1153,14 @@ export class Game {
   }
 
   // ---------- focus sessions ----------
-  startSession() {
+  /** `length` in seconds, to end with a friend's session on the Friend Island; else the setting. */
+  startSession(length?: number) {
     if (this.save.session || !this.hasStarter) return
     const t = this.now()
     this.save.breakUntil = null
     this.save.session = {
       startedAt: t,
-      length: this.save.settings.length,
+      length: length ?? this.save.settings.length,
       credited: 0,
       granted: 0,
       lastBeat: t,
@@ -1925,14 +2084,17 @@ export class Game {
     return { mon: m, from }
   }
   /** Something a friend left on your island (stage 8): a food in the dish, a name in the guestbook, a pet. */
-  visitMark(kind: string, from: string, payload: { food?: string; dex?: number }) {
+  visitMark(kind: string, from: string, payload: { food?: string; dex?: number; text?: string }) {
     const s = this.save
     if (kind === 'berry' && payload.food && FOODS.some((f) => f.id === payload.food)) {
       // it becomes your next lure, or waits in your bag if one is already out
       if (!s.bait) s.bait = payload.food
       else s.foods[payload.food] = (s.foods[payload.food] ?? 0) + 1
     }
-    if (kind === 'sign') s.guestbook = [...(s.guestbook ?? []), { name: from.slice(0, 20), t: this.now() }].slice(-30)
+    if (kind === 'sign') {
+      const text = typeof payload.text === 'string' ? payload.text.replace(/\s+/g, ' ').trim().slice(0, 40) : ''
+      s.guestbook = [...(s.guestbook ?? []), { name: from.slice(0, 20), t: this.now(), ...(text ? { text } : {}) }].slice(-30)
+    }
     this.persist()
   }
 

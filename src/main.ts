@@ -4,16 +4,18 @@
 import './styles.css'
 import { Creature } from './creature'
 import * as cloud from './cloud'
-import { CATALOG, SLOTS, decorDef } from './decor'
-import { BALLS, Ball, DESTINATIONS, FOODS, Find, GUIDE_DEX, isMeteorWeek, isNightHour, seasonOf, Game, GameEvent, RESTORE, dayKey, HABITATS, Haul, ISLANDS, JOBS, DUNGEON_NUDGE, MAX_SESSION, Mon, RARE_LONG, Role, Roster, STONES, Weather, Wild, aStone, loadSave, stoneName } from './game'
-import { CRATER_SPOT, DRAWN_LANDMARKS, LANDMARK_SPOTS, craterArt, landmarkArt } from './landmarks'
+import { CATALOG, EXTRA_ART, EXTRA_DEFS, SLOTS, decorDef } from './decor'
+import { FRIEND_DECOR, friendDecorArt } from './friend-decor'
+import { BALLS, Ball, DESTINATIONS, FOODS, FRIEND_SLOTS, Find, GUIDE_DEX, LAMPS, MEW_ODDS, REACH, WISHES, WISH_ODDS, isMeteorWeek, isNightHour, seasonOf, Game, GameEvent, RESTORE, dayKey, HABITATS, Haul, ISLANDS, JOBS, DUNGEON_NUDGE, MAX_SESSION, Mon, RARE_LONG, Role, Roster, STONES, Weather, Wild, aStone, loadSave, stoneName } from './game'
+import { CRATER_SPOT, DRAWN_LANDMARKS, LANDMARK_SPOTS, craterArt, drawnLandmark, landmarkArt, spotOf } from './landmarks'
 import { HABITAT_SPOTS } from './habitats'
 import { CatchAnim } from './catch'
 import { Intro } from './intro'
 import { Tour, blackScreen, liftBlack, runPrologue } from './tutorial'
 import { Dialog, Hud, fmtMinutes, hudScale } from './hud'
 import type { BubbleKind } from './scene'
-import { createArrange } from './arrange'
+import { createArrange, decorAt, type DecorPlace } from './arrange'
+import { FRIEND_ROOM_MAX, connectFriendRoom, type FriendRoom, type IslandState, type Member } from './friend-net'
 import { CURSOR } from './cursors'
 import { H, SEA_ROCKS, W, seaCss, seaEdge, useIsland, useSeason } from './island'
 import { loadNature } from './nature'
@@ -40,6 +42,14 @@ const visitData: (cloud.FriendScene & { id: string }) | null = params.has('visit
       }
     })()
   : null
+// the Friend Island (2026-11-30, docs/FRIEND_ISLAND.md): your own with `?friend=1`, a friend's with a room
+const friendMode = params.has('friend') && !visitData
+// the Friend Island's own decorations (src/friend-decor.ts) draw and name through decor.ts
+EXTRA_ART.push(friendDecorArt)
+EXTRA_DEFS.push(...FRIEND_DECOR)
+// your own Friend Island hosts a room; `room=CODE` without `host` is a friend's (F2)
+const friendRoomCode = friendMode ? params.get('room') : null
+const friendHost = friendMode && (!friendRoomCode || params.has('host'))
 type Invoke = (cmd: string, args?: Record<string, unknown>) => Promise<unknown>
 const invoke = (window as unknown as { __TAURI_INTERNALS__?: { invoke: Invoke } }).__TAURI_INTERNALS__?.invoke
 
@@ -62,11 +72,12 @@ let game: Game
 let hud: Hud
 let arrange: ReturnType<typeof createArrange>
 // the island you are on decides the palette before anything is painted
-useIsland(visitData ? visitData.scene.island : (loadSave().island ?? 'home'))
-useSeason(seasonOf(Date.now()), visitData ? visitData.scene.island : (loadSave().island ?? 'home'))
+useIsland(friendMode ? 'sky' : visitData ? visitData.scene.island : (loadSave().island ?? 'home'))
+useSeason(seasonOf(Date.now()), friendMode ? 'sky' : visitData ? visitData.scene.island : (loadSave().island ?? 'home'))
 // the nature pieces (Flurmimon's tileset) load before anything is painted
 await loadNature()
 const scene = new Scene()
+scene.lampReach = (id) => game?.lampReach(id) ?? 1
 scene.overlay = (gg) => catching?.draw(gg)
 // the traveller back from its trip shows a green bubble at a break (2026-11-18)
 scene.statusOf = (c) => (game && !game.inSession && c.monId && c.monId === game.save.homecoming?.id ? 'collect' : null)
@@ -85,7 +96,7 @@ function startIntro(hold = 0) {
   scene.intro.t = -hold
 }
 // a new player starts on the prologue's black screen (tutorial.ts); everyone else under the clouds
-const newPlayer = !visitData && !floatMode && (loadSave().tutorial ?? 'prologue') === 'prologue'
+const newPlayer = !visitData && !friendMode && !floatMode && (loadSave().tutorial ?? 'prologue') === 'prologue'
 const black = newPlayer ? blackScreen(app.querySelector<HTMLElement>('.pip-stage')!) : null
 const arrived = !newPlayer && arriveBySea()
 if (!newPlayer && !arrived) startIntro()
@@ -240,11 +251,15 @@ async function syncParty(initial = false) {
   })
   // a traveller back from its trip waits on the island until you collect its finds
   const back = game.save.homecoming ? game.mon(game.save.homecoming.id) : undefined
-  const want = [...game.party, ...helpers, ...(back && !game.party.includes(back) && !helpers.includes(back) ? [back] : [])]
+  const want = friendMode ? [...game.party] : [...game.party, ...helpers, ...(back && !game.party.includes(back) && !helpers.includes(back) ? [back] : [])]
   const ids = new Set(want.map((m) => m.id))
   // members who left the party walk off down the dock
   for (const c of scene.creatures) {
     if (c.monId && !ids.has(c.monId) && c.state !== 'leave' && c.state !== 'gone') {
+      if (friendMode) {
+        scene.remove(c) // no dock up here: it simply goes home
+        continue
+      }
       const d = scene.dockTop
       c.walkTo(d.x, d.y + 4)
       c.enter('leave', 99)
@@ -266,6 +281,13 @@ async function syncParty(initial = false) {
     if (initial) {
       const p = scene.freeSpot()
       scene.add(sp, p.x, p.y).monId = m.id
+    } else if (friendMode) {
+      // up here a newcomer appears in a soft light instead of walking up a pier
+      const p = scene.freeSpot()
+      const c = scene.add(sp, p.x, p.y)
+      c.monId = m.id
+      c.white = 1
+      c.glowOut = true
     } else if (spawnNext) {
       const c = scene.add(sp, spawnNext.x, spawnNext.y + 3)
       spawnNext = null
@@ -285,6 +307,7 @@ async function syncParty(initial = false) {
   applyAnchors()
   syncSleep(true)
   syncShiny()
+  if (friendMode) void syncResidents()
 }
 
 /** Helpers stay near their work: the Day Care by the nest, the bush, the campfire, the end of the pier. */
@@ -298,6 +321,7 @@ setInterval(() => {
   } catch {}
 }, 60_000)
 function welcomeBack() {
+  if (friendMode) return
   try {
     localStorage.setItem(LAST_OPEN, String(Date.now()))
   } catch {}
@@ -321,7 +345,7 @@ function dozeAt45() {
 }
 /** The first break of each week: Wooper names the week's tide, and a meteor shower if there is one (L7). */
 function announceTide() {
-  if (game.save.tutorial !== 'done') return
+  if (game.save.tutorial !== 'done' || friendMode) return
   const t = game.tide()
   if (game.save.tideSeen === t.week) return
   game.save.tideSeen = t.week
@@ -333,15 +357,16 @@ function announceTide() {
   game.note('other', `This week's tide brings ${type} types.`)
 }
 /** Home Island's landmarks (L1), ruined or restored; the lighthouse glows when a Generator keeps it lit. */
-function syncLandmarks() {
+function syncLandmarks(hideHut = false) {
+  if (friendMode) return scene.setLandmarks([])
   if (game.save.island === 'ember') return scene.setLandmarks([{ ...CRATER_SPOT, art: craterArt() }])
   if (game.save.island !== 'home') return scene.setLandmarks([])
   const next = game.nextLandmark
   const ready = !!next && game.restoreProgress(next.id).ready
   scene.setLandmarks(
-    RESTORE.filter((r) => DRAWN_LANDMARKS.has(r.id)).map((r) => {
+    RESTORE.filter((r) => drawnLandmark(r.id, game.restored(r.id)) && !(hideHut && r.id === 'hut')).map((r) => {
       const art = landmarkArt(r.id, game.restored(r.id), r.id === 'lighthouse' && game.lighthouseLit)
-      return { ...LANDMARK_SPOTS[r.id], art }
+      return { ...spotOf(r.id, game.save.hutAt), art }
     }),
   )
   // the one you can rebuild now shows a gold bubble over it, and Goals gets a gold dot
@@ -405,8 +430,8 @@ function nearestLand(p: { x: number; y: number }) {
 function landmarkAt(x: number, y: number) {
   if (game.save.island !== 'home') return null
   for (const r of RESTORE) {
-    if (!DRAWN_LANDMARKS.has(r.id)) continue
-    const s = LANDMARK_SPOTS[r.id]
+    if (!drawnLandmark(r.id, game.restored(r.id))) continue
+    const s = spotOf(r.id, game.save.hutAt)
     const a = landmarkArt(r.id, game.restored(r.id), r.id === 'lighthouse' && game.lighthouseLit)
     if (x >= s.x - a.ax && x < s.x - a.ax + a.img.width && y >= s.y - a.ay && y <= s.y - a.ay + a.img.height) return r
   }
@@ -416,15 +441,15 @@ function landmarkAt(x: number, y: number) {
 function showLandmark(r: (typeof RESTORE)[number]) {
   const name = r.id === 'hut' ? 'the Pokémon Center hut' : r.id === 'lighthouse' ? 'the lighthouse' : 'the old pier'
   const Name = name[0].toUpperCase() + name.slice(1)
-  if (game.restored(r.id)) return hud.say({ dex: GUIDE_DEX, emotion: 'Happy', text: `${Name}. ${r.opens}`, auto: 6000 })
+  if (game.restored(r.id)) return hud.ask({ dex: GUIDE_DEX, emotion: 'Happy', text: `${Name}. ${r.opens}`, auto: 6000 }, 'island')
   const next = game.nextLandmark
   if (next?.id !== r.id) {
     const before = RESTORE[RESTORE.indexOf(r) - 1]
-    return hud.say({ dex: GUIDE_DEX, text: `The storm wrecked ${name} too. We can rebuild it after ${before.id === 'hut' ? 'the hut' : 'the lighthouse'}.`, auto: 6000 })
+    return hud.ask({ dex: GUIDE_DEX, text: `The storm wrecked ${name} too. We can rebuild it after ${before.id === 'hut' ? 'the hut' : 'the lighthouse'}.`, auto: 6000 }, 'island')
   }
   const needs = `${r.hours} focused hours, ${r.species} species, ${r.shells.toLocaleString()} shells and ${r.stars} Star Pieces${r.guardian ? ', with Snorlax beaten' : ''}`
   if (game.restoreProgress(r.id).ready)
-    return hud.say({
+    return hud.ask({
       dex: GUIDE_DEX,
       emotion: 'Happy',
       text: game.inSession ? `We can rebuild ${name} on your next break.` : `We have everything to rebuild ${name}: ${r.shells.toLocaleString()} shells and ${r.stars} Star Pieces.`,
@@ -435,15 +460,15 @@ function showLandmark(r: (typeof RESTORE)[number]) {
             { label: 'Not now', run: () => {} },
           ],
       auto: game.inSession ? 5000 : undefined,
-    })
-  hud.say({
+    }, 'island')
+  hud.ask({
     dex: GUIDE_DEX,
     text: `The storm wrecked ${name}. Rebuilding it takes ${needs}.`,
     actions: [
       { label: 'See progress', primary: true, run: () => hud.openTo('goals', 'restore') },
       { label: 'OK', run: () => {} },
     ],
-  })
+  }, 'island')
 }
 function anchorFor(role: Role): { x: number; y: number; r: number } | undefined {
   if (role === 'daycare') return { x: NEST.x + 13, y: NEST.y + 3, r: 5 }
@@ -471,6 +496,7 @@ function applyAnchors() {
   }
 }
 function syncNest() {
+  if (friendMode) return
   const eggs = game.save.eggs.map((e) => e.progress / e.need)
   scene.nest = { show: eggs.length > 0 || game.save.daycare.ids.some(Boolean), eggs }
 }
@@ -500,6 +526,7 @@ const lead = () => game.party[0]?.dex
 // ---------- visitors ----------
 let visiting = false
 async function runVisit(rareMult = 1) {
+  if (friendMode) return
   if (visiting) return
   visiting = true
   // a friendly visitor after an hour-long session can be a rare one
@@ -581,6 +608,7 @@ function syncShiny() {
   }
 }
 async function spawnWild(w: Wild, arrive: boolean) {
+  if (friendMode) return
   await placeWild(w, arrive)
   syncShiny()
 }
@@ -640,6 +668,7 @@ function wildLeaves(c: Creature) {
   c.enter('leave', 99)
 }
 function syncWild() {
+  if (friendMode) return // they wait at home
   for (const w of game.save.wild) void spawnWild(w, false)
   for (const c of scene.creatures)
     if (c.wildId && c !== catching?.c && c.state !== 'leave' && !game.save.wild.some((w) => w.id === c.wildId)) wildLeaves(c)
@@ -647,7 +676,7 @@ function syncWild() {
 }
 /** Bubbles and floating things in the water (2026-11-18), from the save. */
 function syncSea() {
-  if (visitData) return
+  if (visitData || friendMode) return
   // each gets its own spot, at least a little way from the others
   // the sea rocks count as taken, so nothing floats against them
   const taken: { x: number; y: number }[] = (SEA_ROCKS[game.save.island] ?? SEA_ROCKS.home).map(([x, y]) => ({ x, y: y - 6 }))
@@ -692,6 +721,7 @@ async function surfaceSea(id: string, at: { x: number; y: number }) {
   game.note('visit', `A wild ${game.name(w.dex)} came out of the sea.`, { dex: w.dex })
 }
 function syncFinds() {
+  if (friendMode) return
   for (const f of game.save.finds) {
     if (f.x != null) continue
     const p = scene.freeSpot()
@@ -703,6 +733,7 @@ function syncFinds() {
 }
 /** A party Pokémon walks over and digs the find up. */
 function digUp(f: Find) {
+  if (friendMode) return hud.toast('Something turned up at home.')
   const p = scene.freeSpot()
   f.x = Math.round(p.x)
   f.y = Math.round(p.y)
@@ -772,6 +803,14 @@ function showCatchUI(w: Wild) {
 function throwNow() {
   if (!catching || catching.phase !== 'aim') return
   const c = catching.c
+  if (c.wildId === 'myth') {
+    hud.holdParty = true
+    const res = game.throwMyth(catchBall, catching.quality)
+    if (!res) return cancelCatch()
+    lastFled = !!res.fled
+    hud.hideCatch()
+    return catching.throw({ caught: res.caught, shakes: res.shakes })
+  }
   const id = c.wildId!
   const dex = game.save.wild.find((x) => x.id === id)?.dex
   adopt = dex ? { dex, c } : null // if it is caught into the party, this creature becomes the party member
@@ -841,7 +880,17 @@ canvas.addEventListener('click', (e) => {
     return
   }
   const vis = scene.creatures.find((c) => c.visitor && c.state !== 'leave' && Math.abs(c.x - x) < 11 && y > c.y - 26 && y < c.y + 3)
+  if (vis && friendMode) {
+    scene.petAt(vis)
+    return hud.ask({ dex: Number(vis.sp.dex), emotion: 'Happy', text: `${vis.visitor}'s ${vis.name} came along.`, auto: 4000 }, 'island')
+  }
   if (vis) return hud.say({ dex: Number(vis.sp.dex), text: `${vis.visitor}'s ${vis.name} is visiting. ${vis.visitor} is studying too.`, auto: 5000 })
+  const res = friendMode && scene.creatures.find((c) => c.resident && Math.abs(c.x - x) < 11 && y > c.y - 26 && y < c.y + 3)
+  if (res) {
+    scene.petAt(res)
+    cry(Number(res.sp.dex))
+    return hud.ask({ dex: Number(res.sp.dex), emotion: 'Happy', text: `${res.name} lives on this Friend Island.`, auto: 4000 }, 'island')
+  }
   if (scene.gate && Math.abs(scene.gate.x - x) < 8 && y > scene.gate.y - 13 && y < scene.gate.y + 2) return askBattle()
   if (onBoat(x, y)) return askExplore()
   const sea = scene.seaAt(x, y)
@@ -858,6 +907,7 @@ canvas.addEventListener('click', (e) => {
     return
   }
   const c = scene.creatures.find((c) => c.wildId && !c.hidden && c.state !== 'leave' && Math.abs(c.x - x) < 11 && y > c.y - 26 && y < c.y + 3)
+  if (c?.wildId === 'myth') return openMythCatch(c)
   if (!c) {
     // one of yours: it hops, a heart floats up, it cries, and its summary opens
     const mine = scene.creatures
@@ -867,11 +917,57 @@ canvas.addEventListener('click', (e) => {
     if (mine) return petMon(mine)
     const lm = landmarkAt(x, y)
     if (lm) return showLandmark(lm)
+    if (scene.mailAt(x, y)) return hud.openTo('friends', 'mail')
+    const dec = decorAt(scene, x, y)
+    if (dec?.id === 'sign') return showGuestbook()
+    if (dec && LAMPS.has(dec.id)) return askReach(dec.id)
     return hud.hideSummary()
   }
   if (game.inSession) return hud.toast(`${c.name} is waiting for your break.`)
   openCatch(c)
 })
+// a double-click on a decoration picks it up to move or put away (Paul, 2026-11-30)
+canvas.addEventListener('dblclick', (e) => {
+  if (!game || catching || arrange?.active || game.inSession || floatMode || (friendMode && !friendHost)) return
+  const r = canvas.getBoundingClientRect()
+  const x = ((e.clientX - r.left) / r.width) * W
+  const y = ((e.clientY - r.top) / r.height) * H
+  const d = decorAt(scene, x, y)
+  if (d) return arrange.open(undefined, d.slot)
+  if (landmarkAt(x, y)?.id === 'hut' && game.restored('hut')) arrange.open(undefined, 'hut') // the hut moves too
+})
+/** A lamp's reach: how far its light spreads at night (Paul, 2026-11-30). */
+function askReach(id: string) {
+  const lamp = (CATALOG.find((c) => c.id === id)?.name ?? 'lamp').toLowerCase()
+  const cur = game.save.lamps?.[id] ?? { on: 0, owned: 0 }
+  hud.ask(
+    {
+      dex: GUIDE_DEX,
+      text: `The ${lamp}'s light reaches ${REACH[cur.on].name.toLowerCase()}. How far should it reach at night?`,
+      actions: REACH.map((r, i) => ({
+        label: i <= cur.owned ? r.name : `${r.name}, ${r.price - REACH[cur.owned].price} shells`,
+        primary: i === cur.on,
+        run: () => setReach(id, i),
+      })),
+    },
+    'island',
+  )
+}
+function setReach(id: string, level: number) {
+  const r = game.setLampReach(id, level)
+  if (r === 'shells') return hud.toast('Not enough shells yet.')
+  if (r === 'session') return hud.toast('Buy it at your break.')
+  sfx('click')
+  hud.refreshSheet()
+}
+/** Your signpost: who signed it and what they wrote, newest first. */
+function showGuestbook() {
+  const book = (game.save.guestbook ?? []).slice(-3).reverse()
+  const text = book.length
+    ? book.map((b) => (b.text ? `${b.name} wrote "${/[.!?]$/.test(b.text) ? b.text : `${b.text}.`}"` : `${b.name} signed it.`)).join(' ')
+    : 'Nobody has signed it yet. Friends who visit can sign it and leave a message.'
+  hud.ask({ dex: GUIDE_DEX, text, wait: true }, 'island')
+}
 canvas.addEventListener('mousemove', (e) => {
   if (!game) return
   const r = canvas.getBoundingClientRect()
@@ -882,6 +978,8 @@ canvas.addEventListener('mousemove', (e) => {
     scene.finds.some((f) => Math.abs(f.x - x) < 6 && y > f.y - 9 && y < f.y + 3) ||
     scene.creatures.some((c) => (c.wildId || c.monId || c.visitor) && !c.hidden && Math.abs(c.x - x) < 11 && y > c.y - 26 && y < c.y + 3) ||
     !!landmarkAt(x, y) ||
+    !!decorAt(scene, x, y) ||
+    scene.mailAt(x, y) ||
     onBoat(x, y) ||
     !!scene.seaAt(x, y) ||
     (!!scene.gate && Math.abs(scene.gate.x - x) < 8 && y > scene.gate.y - 13 && y < scene.gate.y + 2)
@@ -902,6 +1000,7 @@ window.addEventListener('keydown', (e) => {
 // ---------- the guardian (stage 4) ----------
 let guardianC: Creature | null = null
 async function placeGuardian() {
+  if (friendMode) return
   // the gate dungeon's doorway, cut into the cliff to the right of the pier steps
   const d = scene.island.dock
   scene.gate = { x: d.x + d.w + 7, y: d.y0 + 9 }
@@ -920,14 +1019,14 @@ function askBattle() {
   const g = isl.guardian
   if (game.inSession) return hud.toast('Dungeons are for breaks.')
   const cleared = game.save.guardians.includes(isl.id)
-  hud.say({
+  hud.ask({
     dex: g.dex,
     text: `${cleared ? `${game.name(g.dex)} is beaten, but the dungeon is still there.` : `${game.name(g.dex)} Lv${g.level} is ${g.where}, three floors down.`} Your party is ${partyLevels()}.`,
     actions: [
       { label: 'Enter', primary: true, run: () => enterDungeon(`${import.meta.env.BASE_URL}dungeon.html?id=${isl.dungeon}&gate=${isl.id}`) },
       { label: 'Not now', run: () => {} },
     ],
-  })
+  }, 'island')
 }
 /** The rowboat by the pier (2026-11-18): the way to this island's surface exploration. */
 const onBoat = (x: number, y: number) => !visitData && Math.abs(scene.island.boat.x - x) < 13 && y > scene.island.boat.y - 6 && y < scene.island.boat.y + 6
@@ -938,19 +1037,19 @@ function askExplore() {
   if (game.inSession) return hud.toast('Exploring is for breaks.')
   if (game.totalHours() < ex.hours)
     return hud.say({ dex: GUIDE_DEX, text: `The rowboat goes to ${ex.name}. It's ready after ${ex.hours} focused hours.`, auto: 6000 })
-  hud.say({
+  hud.ask({
     dex: GUIDE_DEX,
     text: `Row over to ${ex.name}? Your party is ${partyLevels()}.`,
     actions: [
       { label: 'Row over', primary: true, run: () => enterDungeon(`${import.meta.env.BASE_URL}dungeon.html?id=${ex.id}`) },
       { label: 'Not now', run: () => {} },
     ],
-  })
+  }, 'island')
 }
 // ---------- co-op dungeon invites (supabase/island_stage7.sql) ----------
 const ROOM_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789' // matches dungeon/net.ts
 const roomCode = () => Array.from({ length: 4 }, () => ROOM_ALPHABET[(Math.random() * ROOM_ALPHABET.length) | 0]).join('')
-const dungeonName = (id: string) => (id === 'pier-hollow' ? 'Pier Hollow' : id === 'glacier-grotto' ? 'Glacier Grotto' : 'a dungeon')
+const dungeonName = (id: string) => (id === 'friend-island' ? 'their Friend Island' : id.split('-').map((w) => w[0].toUpperCase() + w.slice(1)).join(' '))
 /** Host a room in this island's dungeon and invite a friend into it. */
 async function inviteDungeon(friendId: string) {
   if (game.inSession) return hud.toast('Dungeons are for breaks.')
@@ -962,17 +1061,25 @@ async function inviteDungeon(friendId: string) {
   enterDungeon(`${import.meta.env.BASE_URL}dungeon.html?id=${isl.dungeon}&gate=${isl.id}&room=${code}&host=1`)
 }
 const offered = new Set<number>()
+/** Invite a friend up to your Friend Island: the same invites as the dungeons, with the island's room code. */
+async function inviteFriendIsland(friendId: string, name: string) {
+  if (!friendMode || !friendHost) return
+  const r = await cloud.inviteToDungeon(friendId, myRoomCode(), 'friend-island')
+  if (r !== 'ok') return hud.toast(r === 'too many' ? 'Too many invites today.' : r === 'not friends' ? 'You can only invite friends.' : r)
+  hud.toast(`Invited ${name}. They'll see it at their next break.`, true)
+}
 /** During a break, check for a friend's invite and offer to join. */
 async function checkInvites() {
   if (game.inSession || !game.hasStarter || game.save.tutorial !== 'done' || !cloud.hasStage7()) return
   for (const inv of await cloud.dungeonInvites()) {
     if (offered.has(inv.id)) continue
     offered.add(inv.id)
+    mailIn({ kind: 'invite', from: inv.from, text: `${inv.from} invited you into ${dungeonName(inv.dungeon)}.`, read: true })
     hud.say({
       dex: lead(),
       text: `${inv.from} invited you into ${dungeonName(inv.dungeon)}.`,
       actions: [
-        { label: 'Join', primary: true, run: () => (void cloud.clearDungeonInvite(inv.id), enterDungeon(`${import.meta.env.BASE_URL}dungeon.html?room=${inv.code}`)) },
+        { label: 'Join', primary: true, run: () => (void cloud.clearDungeonInvite(inv.id), inv.dungeon === 'friend-island' ? flyToFriendIsland(inv.code) : enterDungeon(`${import.meta.env.BASE_URL}dungeon.html?room=${inv.code}`)) },
         { label: 'Not now', run: () => void cloud.clearDungeonInvite(inv.id) },
       ],
     })
@@ -1031,6 +1138,11 @@ function arriveBySea() {
 let arrowKey = ''
 function syncArrows() {
   if (!game || visitData || floatMode) return
+  if (friendMode) {
+    if (arrowKey === 'friend') return
+    arrowKey = 'friend'
+    return hud.setIslandArrows({ name: 'Home', open: true }, null)
+  }
   const i = ISLAND_ORDER.indexOf(game.save.island)
   const side = (j: number) => {
     const id = ISLAND_ORDER[j]
@@ -1048,6 +1160,7 @@ function syncArrows() {
   hud.setIslandArrows(l, r)
 }
 function islandArrow(dir: number) {
+  if (friendMode) return flyHome()
   const to = ISLAND_ORDER[ISLAND_ORDER.indexOf(game.save.island) + dir]
   if (!to) return
   if (game.inSession) return hud.toast('Sail between sessions.')
@@ -1058,6 +1171,380 @@ function islandArrow(dir: number) {
   }
   sailDir = dir
   if (!game.sail(to)) hud.toast('Not yet.')
+}
+
+// ---------- the Friend Island (2026-11-30, docs/FRIEND_ISLAND.md) ----------
+/** Arrange mode and the Decor page up here work on the Friend Island's own decorations. */
+function friendPlace(): DecorPlace {
+  return {
+    state: () => game.friendIsland.decor,
+    slots: FRIEND_SLOTS,
+    slotOpen: () => true,
+    placeable: (id) => EXTRA_DEFS.some((d) => d.id === id),
+    name: (id) => decorDef(id)?.name ?? id,
+    friend: true,
+  }
+}
+/** Up into the pink, or back down: the page reloads under the clouds, as sailing does under the sea. */
+function fly(url: string) {
+  if (host !== window) return hud.toast('Close the small window first.')
+  if (catching) return
+  const veil = document.createElement('div')
+  veil.style.cssText = `position:fixed;inset:0;background:${url.includes('friend=1') ? '#f8cfe0' : 'var(--sea-page)'};opacity:0;transition:opacity 1s ease;z-index:50;pointer-events:none`
+  document.body.append(veil)
+  requestAnimationFrame(() => (veil.style.opacity = '1'))
+  setTimeout(() => (location.href = url), 1050)
+}
+const flyToFriendIsland = (room?: string, asHost = false) => fly(`${location.pathname}?friend=1${room ? `&room=${room}${asHost ? '&host=1' : ''}` : ''}`)
+const flyHome = () => fly(location.pathname)
+/** It opens when you have a friend (Paul's choice); Wooper says so once, at a break. */
+function unlockFriendIsland() {
+  const fi = game.friendIsland
+  if (!fi.unlocked) {
+    fi.unlocked = true
+    game.persist()
+    game.note('friend', 'An island in the sky opened for studying with friends.')
+    hud.refreshSheet()
+  }
+  tellFriendIsland()
+}
+function tellFriendIsland() {
+  const fi = game.friendIsland
+  if (!fi.unlocked || fi.told || friendMode || game.inSession || game.save.tutorial !== 'done') return
+  fi.told = true
+  game.persist()
+  hud.say({ dex: GUIDE_DEX, emotion: 'Happy', text: 'You have a friend now. An island in the sky opened for the two of you.', wait: true })
+  hud.say({ dex: GUIDE_DEX, text: 'Open Friends and choose Fly to the Friend Island. Invite your friend up there to study together.', wait: true })
+}
+/** Landing: its decorations, its residents, and the day counted. */
+function arriveFriendIsland() {
+  const fi = game.friendIsland
+  if (friendHost) scene.setDecor(fi.decor.slots, fi.decor.pos)
+  else scene.setDecor({}, {}) // the host's arrive with the room
+  startFriendRoom()
+  after(2, () => void syncEncounter())
+  after(6, checkWishes)
+  const day = dayKey(game.now())
+  if (!fi.days.includes(day)) fi.days = [...fi.days, day].slice(-60)
+  game.persist()
+  if (!game.save.tips?.includes('friend-island')) {
+    game.save.tips = [...(game.save.tips ?? []), 'friend-island']
+    after(3, () => {
+      hud.say({ dex: GUIDE_DEX, emotion: 'Happy', text: 'This is your Friend Island. Your party came along.', wait: true })
+      hud.say({ dex: GUIDE_DEX, text: 'Decorate it from the Island menu, and invite friends from Friends to study together. Visitors and finds wait for you at home.', wait: true })
+    })
+  }
+}
+// ---------- live visits (F2): a room on the Friend Island ----------
+let froom: FriendRoom | null = null
+const members = new Map<string, Member & { heard: number }>()
+let hostPeer: string | null = null
+let hostName = ''
+const ROOM_KEY = 'island-friend-room'
+/** Your own Friend Island's room code, the same for this tab until it closes. */
+function myRoomCode() {
+  let c = sessionStorage.getItem(ROOM_KEY)
+  if (!c) {
+    c = roomCode()
+    sessionStorage.setItem(ROOM_KEY, c)
+  }
+  return c
+}
+const myName = () => cloud.whoami()?.name || 'A friend'
+const focusUntil = () => {
+  const s = game.save.session
+  return s && s.state === 'running' && s.length ? Date.now() + Math.max(0, s.length - s.credited) * 1000 : null
+}
+function meAsMember(): Member {
+  return {
+    name: myName(),
+    uid: cloud.whoami()?.id,
+    host: friendHost,
+    party: game.party.slice(0, 3).map((m) => ({ dex: m.dex, level: m.level, shiny: !!m.shiny, name: game.name(m) })),
+    focusUntil: focusUntil(),
+    focusLen: game.save.session?.length ?? undefined,
+    v: __BUILD__,
+  }
+}
+function islandState(): IslandState {
+  const fi = game.friendIsland
+  return { decor: { slots: fi.decor.slots, pos: fi.decor.pos }, residents: fi.residents.map((r) => ({ id: r.id, dex: r.dex, level: r.level, shiny: r.shiny })) }
+}
+/** Names of friends in the room who are focusing right now. */
+const roomTogether = () => [...members.values()].filter((m) => m.focusUntil && m.focusUntil > Date.now()).map((m) => m.name)
+let serverTogether: string[] = []
+function syncTogether() {
+  const running = game.save.session?.state === 'running'
+  const before = game.together.length
+  game.together = running ? [...new Set([...serverTogether, ...roomTogether()])] : []
+  if (running && !before && game.together.length) hud.toast(`Studying with ${game.together[0]}. You warm a Together egg.`)
+}
+function startFriendRoom() {
+  const code = friendRoomCode ?? myRoomCode()
+  const room = (froom = connectFriendRoom(code))
+  const greet = (peer?: string) => {
+    room.sendHello(meAsMember(), peer)
+    if (friendHost) room.sendIsland(islandState(), peer)
+  }
+  room.onPeerJoin((peer) => greet(peer))
+  room.onHello((m, peer) => {
+    const isNew = !members.has(peer)
+    if (isNew && friendHost && members.size >= FRIEND_ROOM_MAX - 1) return room.sendNote({ kind: 'full' }, peer)
+    members.set(peer, { ...m, heard: performance.now() })
+    if (m.host) {
+      hostPeer = peer
+      hostName = m.name
+    }
+    if (isNew) {
+      greet(peer)
+      hud.toast(friendHost ? `${m.name} flew up to your island.` : m.host ? `You're on ${m.name}'s Friend Island.` : `${m.name} is here too.`)
+      game.note('friend', friendHost ? `${m.name} came to your Friend Island.` : m.host ? `Visited ${m.name}'s Friend Island.` : `Met ${m.name} on a Friend Island.`)
+      if (friendHost) {
+        // what the wishes count: different friends over, and the most at once
+        const fi = game.friendIsland
+        if (m.uid && !fi.guests.includes(m.uid)) fi.guests = [...fi.guests, m.uid]
+        fi.crowd = Math.max(fi.crowd, members.size)
+        game.persist()
+      }
+      hud.refreshSheet()
+    }
+    void syncMembers()
+    syncTogether()
+  })
+  room.onIsland((st, peer) => {
+    if (friendHost) return
+    hostPeer = peer
+    scene.setDecor(st.decor.slots, st.decor.pos ?? {})
+    friendResidents = st.residents
+    void syncResidents()
+  })
+  room.onNote((n, peer) => {
+    const m = members.get(peer)
+    if (n.kind === 'full') {
+      hud.say({ dex: lead(), text: 'That Friend Island is full. Four is the most it holds.', auto: 5000 })
+      return void after(4, flyHome)
+    }
+    if (n.kind === 'bye') return leftRoom(peer)
+    if (n.kind === 'focus' && m && n.until && !game.inSession) {
+      const left = Math.round((n.until - Date.now()) / 1000)
+      if (left < 5 * 60) return
+      // focus together: your session ends when theirs does (Paul: "one shared timer")
+      hud.ask(
+        {
+          dex: m.party[0]?.dex ?? lead(),
+          text: `${m.name} started focusing for ${fmtMinutes(Math.round((n.len ?? left) / 60))}. Focus together?`,
+          actions: [
+            { label: 'Focus together', primary: true, run: () => (askNotify(), game.startSession(left)) },
+            { label: 'Not now', run: () => {} },
+          ],
+        },
+        'island',
+      )
+    }
+  })
+  room.onPeerLeave((peer) => leftRoom(peer))
+  greet()
+  setInterval(() => {
+    greet()
+    for (const [peer, m] of members) if (performance.now() - m.heard > 15000) leftRoom(peer)
+    syncTogether()
+  }, 3000)
+  addEventListener('pagehide', () => {
+    room.sendNote({ kind: 'bye' })
+    room.leave()
+  })
+  // a friend's island with nobody home
+  if (!friendHost)
+    setTimeout(() => {
+      if (hostPeer) return
+      hud.say({ dex: lead(), text: "Nobody is on that island right now. Let's fly home.", auto: 5000 })
+      after(4, flyHome)
+    }, 40000)
+}
+function leftRoom(peer: string) {
+  const m = members.get(peer)
+  if (!m) return
+  members.delete(peer)
+  hud.toast(`${m.name} flew home.`)
+  void syncMembers()
+  syncTogether()
+  if (peer === hostPeer && !friendHost) {
+    hud.say({ dex: lead(), text: `${m.name} flew home, so their island is closing. Let's go home too.`, auto: 5000 })
+    after(4, flyHome)
+  }
+}
+/** Friends' parties walk around up here, each Pokémon with its trainer's name (tap to see whose). */
+async function syncMembers() {
+  const want = [...members.values()].flatMap((m) => m.party.slice(0, 3).map((p, i) => ({ key: `${m.name}:${i}`, owner: m.name, ...p })))
+  for (const c of scene.creatures)
+    if (c.visitor && !want.some((w) => w.owner === c.visitor && c.memberKey === w.key && c.sp.dex === dex4(w.dex))) scene.remove(c)
+  for (const w of want) {
+    if (scene.creatures.some((c) => c.memberKey === w.key && c.sp.dex === dex4(w.dex))) continue
+    const sp = await ensure(w.dex)
+    if (scene.creatures.some((c) => c.memberKey === w.key)) continue
+    const p = scene.freeSpot()
+    const c = scene.add(sp, p.x, p.y)
+    c.visitor = w.owner
+    c.memberKey = w.key
+    c.white = 1
+    c.glowOut = true
+    if (w.shiny) c.shiny = true
+  }
+}
+/** The mythicals who live on this Friend Island (yours, or the host's when you visit). */
+let friendResidents: IslandState['residents'] = []
+async function syncResidents() {
+  if (!friendMode) return
+  const list = friendHost ? game.friendIsland.residents : friendResidents
+  for (const c of scene.creatures) if (c.resident && !list.some((r) => r.id === c.resident)) scene.remove(c)
+  for (const r of list) {
+    if (scene.creatures.some((c) => c.resident === r.id)) continue
+    const sp = await ensure(r.dex)
+    if (scene.creatures.some((c) => c.resident === r.id)) continue
+    const p = scene.freeSpot()
+    const c = scene.add(sp, p.x, p.y)
+    c.resident = r.id
+    if (r.shiny) c.shiny = true
+  }
+}
+
+/** Buying, placing, moving and storing the Friend Island's own decorations. */
+function friendDecor(action: 'buy' | 'place' | 'move' | 'store', id: string) {
+  const fi = game.friendIsland
+  if (!friendHost) return hud.toast('Decorate your own Friend Island.')
+  if (game.inSession) return hud.toast('Decorate at your break.')
+  if (action === 'buy') {
+    const def = EXTRA_DEFS.find((d) => d.id === id)
+    if (!def || def.wish || fi.decor.owned.includes(id)) return
+    if (!game.spendShells(def.price)) return hud.toast('Not enough shells yet.')
+    fi.decor.owned.push(id)
+    sfx('buy')
+    game.note('other', `Bought a ${def.name.toLowerCase()} for the Friend Island.`)
+  }
+  if (action === 'buy' || action === 'place') {
+    if (!arrange.placeNew(id)) {
+      game.persist()
+      hud.refreshSheet()
+      return hud.toast("There's no room for it. It's stored.")
+    }
+    saveDecor()
+    return arrange.open(id)
+  }
+  if (action === 'move') return arrange.open(id)
+  const slot = Object.entries(fi.decor.slots).find(([, v]) => v === id)?.[0]
+  if (!slot) return
+  fi.decor.slots[slot] = null
+  if (fi.decor.pos) delete fi.decor.pos[slot]
+  saveDecor()
+}
+/** A session finished up here: counted for the wishes (and the mythicals, F3). */
+function friendSessionEnd(complete: boolean) {
+  checkWishes()
+  if (!complete) return
+  game.friendIsland.sessions++
+  game.persist()
+  if (friendHost) after(5, rollMythical)
+}
+
+// ---------- the mythicals (F3) ----------
+/** Wishes come true: up here Wooper says so, at home a letter does. */
+function checkWishes() {
+  for (const w of game.grantWishes()) {
+    const text = `A wish came true. The ${w.decorName} is yours for the Friend Island. Place it there, and someone may come.`
+    game.note('other', `A wish came true: the ${w.decorName}.`)
+    if (friendMode) hud.say({ dex: GUIDE_DEX, emotion: 'Happy', text, wait: true })
+    else mailIn({ kind: 'wish', from: 'Wooper', dex: GUIDE_DEX, text, key: `wish:${w.dex}` })
+    hud.refreshSheet()
+  }
+}
+/**
+ * After a session finished on your own Friend Island: Mew drifts by now and then (more often with a
+ * friend focusing too), and a mythical whose wish came true may come if its decoration is placed.
+ * One at a time; it waits up here until caught or until it breaks free three times.
+ */
+function rollMythical() {
+  const fi = game.friendIsland
+  if (fi.encounter || !friendHost) return
+  const lives = (dex: number) => fi.residents.some((r) => r.dex === dex)
+  const placed = new Set(Object.values(fi.decor.slots).filter(Boolean))
+  const tries: { dex: number; p: number }[] = []
+  if (!lives(151)) tries.push({ dex: 151, p: MEW_ODDS * (game.together.length ? 2 : 1) })
+  for (const w of WISHES) if (fi.granted.includes(String(w.dex)) && placed.has(w.decor) && !lives(w.dex)) tries.push({ dex: w.dex, p: WISH_ODDS })
+  for (const t of tries.sort(() => Math.random() - 0.5))
+    if (Math.random() < t.p) {
+      const top = Math.max(...game.party.map((m) => m.level), 15)
+      fi.encounter = { dex: t.dex, level: Math.min(50, top), tries: 0, shiny: Math.random() < 1 / 100 }
+      game.persist()
+      void syncEncounter(true)
+      return
+    }
+}
+let mythC: Creature | null = null
+/** The mythical waiting up here, drawn with the "!" of a Pokémon to catch. */
+async function syncEncounter(arrive = false) {
+  if (!friendMode || !friendHost) return
+  const e = game.friendIsland.encounter
+  if (!e) {
+    if (mythC) scene.remove(mythC)
+    mythC = null
+    return
+  }
+  if (mythC && mythC.sp.dex === dex4(e.dex)) return
+  const sp = await ensure(e.dex)
+  const p = scene.freeSpot()
+  mythC = scene.add(sp, p.x, p.y)
+  mythC.wildId = 'myth'
+  mythC.white = 1
+  mythC.glowOut = true
+  if (e.shiny) mythC.shiny = true
+  scene.markWild = !game.inSession
+  if (arrive) {
+    calm('unlock')
+    const name = game.name(e.dex)
+    game.note('visit', `${name} appeared over the Friend Island.`, { dex: e.dex })
+    hud.say({ dex: e.dex, emotion: 'Happy', text: `Something shimmers over the island. A wild ${name} appeared! Tap it to throw a ball.`, wait: true })
+  }
+}
+function openMythCatch(c: Creature) {
+  const e = game.friendIsland.encounter
+  if (!e || catching || evo) return
+  if (game.inSession) return hud.toast(`${game.name(e.dex)} is waiting for your break.`)
+  const have = BALLS.filter((b) => game.save.balls[b.id] > 0)
+  if (!have.length) return hud.say({ dex: GUIDE_DEX, text: 'You have no Poké Balls. Buy them in the Island shop at home, or finish a session.', wait: true })
+  if (!game.save.balls[catchBall]) catchBall = have[0].id
+  hud.closeSheet()
+  c.hold(true)
+  catching = new CatchAnim(c, catchBall, (q) => game.mythChance(catchBall, q), (r) => finishMythCatch(c, r.caught))
+  scene.markWild = false
+  const w = { id: 'myth', dex: e.dex, level: e.level, shiny: e.shiny, tries: e.tries } as unknown as Wild
+  showCatchUI(w)
+}
+function finishMythCatch(c: Creature, caught: boolean) {
+  catching = null
+  hud.holdParty = false
+  scene.markWild = !game.inSession
+  const dex = Number(c.sp.dex)
+  const name = game.name(dex)
+  sfx(caught ? 'confirm' : 'cancel')
+  if (!caught) {
+    c.hold(false)
+    if (lastFled) {
+      lastFled = false
+      scene.remove(c)
+      mythC = null
+      game.note('other', `${name} drifted away. It may come back another day.`, { dex })
+      return hud.say({ dex, text: `${name} broke free and drifted away. It may come back another day.`, auto: 5000 })
+    }
+    return hud.say({ dex, text: `Oh no! ${name} broke free!`, auto: 3500 })
+  }
+  c.hold(false)
+  c.wildId = undefined
+  mythC = null
+  const r = game.friendIsland.residents[game.friendIsland.residents.length - 1]
+  if (r) c.resident = r.id
+  game.note('catch', `Caught ${name}. It lives on the Friend Island now.`, { dex })
+  hud.say({ dex, emotion: 'Happy', text: `Gotcha! ${name} was caught! It will live here on your Friend Island.`, wait: true })
+  hud.refreshSheet()
 }
 
 // ---------- friends (stage 5) ----------
@@ -1074,10 +1561,10 @@ async function refreshFriends() {
   const studying = friends.filter((f) => f.studying && f.party.length)
   hud.setFriendsLive(studying.length)
   const running = game.save.session?.state === 'running'
-  const before = game.together.length
-  game.together = running ? studying.map((f) => f.name) : []
-  if (running && !before && game.together.length) hud.toast(`Studying with ${game.together[0]}. You warm a Together egg.`)
-  syncVisitors(studying.slice(0, 2).map((f) => ({ name: f.name, dex: f.party[0].dex })))
+  serverTogether = running ? studying.map((f) => f.name) : []
+  syncTogether()
+  if (friends.length) unlockFriendIsland()
+  if (!friendMode) syncVisitors(studying.slice(0, 2).map((f) => ({ name: f.name, dex: f.party[0].dex })))
 }
 async function syncVisitors(want: { name: string; dex: number }[]) {
   for (const c of scene.creatures)
@@ -1104,16 +1591,49 @@ async function takeGifts() {
     const m = game.receive(g.kind, g.payload)
     const what =
       g.kind === 'mon' ? game.name(g.payload.dex ?? 0) : g.kind === 'egg' ? 'an egg' : `${(g.payload.n ?? 1) > 1 ? `${g.payload.n} ` : 'a '}${itemName(g.payload.id ?? '')}${(g.payload.n ?? 1) > 1 ? 's' : ''}`
-    hud.say({ dex: m?.dex ?? lead(), emotion: 'Happy', text: `${g.from} sent you ${what}!`, auto: 5000 })
+    mailIn({ kind: 'gift', from: g.from, text: `${g.from} sent you ${what}.`, dex: m?.dex })
     game.note('friend', `${g.from} sent you ${what}.`, { dex: m?.dex })
   }
   if (gifts.length) hud.refreshSheet()
+}
+/**
+ * Mail (Paul, 2026-11-30): what arrives goes to Friends → Mail, and while any of it is unread a
+ * bottle lies on the beach. One short toast says a bottle came, however many letters it holds.
+ */
+let bottleToast = 0
+function mailIn(m: Parameters<Game['addMail']>[0]) {
+  if (!game.addMail(m)) return
+  syncBottle()
+  if (m.read || performance.now() - bottleToast < 4000) return
+  bottleToast = performance.now()
+  hud.toast('A bottle washed up on the beach.')
+}
+let mailSpot: { x: number; y: number } | null = null
+/** The bottle lies on the sand east of the doorway while Mail has something unread. */
+function syncBottle() {
+  if (!game.unreadMail || popoutMode || friendMode) return void (scene.mailBottle = null)
+  mailSpot ??= sandNear({ x: 172, y: 150 })
+  scene.mailBottle = mailSpot
+}
+/** The nearest point on the sand along the shore (two or three pixels in from the island's edge). */
+function sandNear(p: { x: number; y: number }) {
+  const { top, edge } = scene.island
+  let best = nearestLand(p)
+  let bd = Infinity
+  for (let y = 0; y < H; y++)
+    for (let x = 0; x < W; x++) {
+      const e = edge[y * W + x]
+      if (!top[y * W + x] || e < 2 || e > 3) continue
+      const d = Math.hypot(x - p.x, y - p.y)
+      if (d < bd) (bd = d), (best = { x, y })
+    }
+  return best
 }
 /** Trades and marks from friends (stage 8), collected at a break with the gifts. */
 async function takeTrades() {
   if (game.inSession || !cloud.hasStage8()) return
   for (const t of await cloud.trades()) {
-    if (!t.mine || !(t.state === 'accepted' || t.state === 'declined' || t.expired)) continue
+    if (t.todo !== 'claim') continue
     const r = await cloud.tradeClaim(t.id)
     if (!r) continue
     const got = game.receiveTrade(r.mon, r.kind === 'traded')
@@ -1123,25 +1643,34 @@ async function takeTrades() {
         ? got.from
           ? `${t.other} traded you a ${game.name(got.from)}, and it evolved into ${game.name(got.mon.dex)}!`
           : `${t.other} traded you a ${game.name(got.mon.dex)}.`
-        : `${game.name(got.mon.dex)} came back. ${t.other} didn't trade this time.`
-    hud.say({ dex: got.mon.dex, emotion: 'Happy', text, wait: true })
+        : t.mine
+          ? `${game.name(got.mon.dex)} came back. ${t.other} didn't trade this time.`
+          : `${game.name(got.mon.dex)} came back. The trade with ${t.other} was called off.`
+    mailIn({ kind: 'trade', from: t.other, text, dex: got.mon.dex })
     game.note('friend', text, { dex: got.mon.dex })
   }
   hudTrades = await cloud.trades()
+  // a new offer, or a friend's answer to yours: say so once (Paul, 2026-11-30: offer, counter-offer, accept)
+  for (const t of hudTrades) {
+    if (t.todo === 'answer') mailIn({ kind: 'trade', from: t.other, key: `trade:${t.id}:answer`, dex: t.offered.dex, text: `${t.other} offers a ${game.name(t.offered.dex)} in a trade.` })
+    else if (t.todo === 'decide' && t.back) mailIn({ kind: 'trade', from: t.other, key: `trade:${t.id}:decide`, dex: t.back.dex, text: `${t.other} offers a ${game.name(t.back.dex)} for your ${game.name(t.offered.dex)}.` })
+  }
   for (const m of await cloud.takeVisitMarks()) {
     game.visitMark(m.kind, m.from, m.payload)
     const mon = m.kind === 'pet' ? game.party.find((x) => x.dex === m.payload.dex) : undefined
     const text =
       m.kind === 'berry'
-        ? `A bottle washed up. ${m.from} left ${/^[aeiou]/i.test(itemName(m.payload.food ?? '')) ? 'an' : 'a'} ${itemName(m.payload.food ?? '')} in your dish.`
+        ? `${m.from} left ${/^[aeiou]/i.test(itemName(m.payload.food ?? '')) ? 'an' : 'a'} ${itemName(m.payload.food ?? '')} in your dish.`
         : m.kind === 'sign'
-          ? `${m.from} signed your signpost.`
+          ? m.payload.text
+            ? `${m.from} signed your signpost and wrote "${/[.!?]$/.test(m.payload.text) ? m.payload.text : `${m.payload.text}.`}"`
+            : `${m.from} signed your signpost.`
           : `${m.from} petted ${mon ? game.name(mon) : 'one of your Pokémon'}.`
     if (mon) {
       const c = scene.byMon(mon.id)
       if (c) scene.petAt(c)
     }
-    hud.toast(text)
+    mailIn({ kind: 'mark', from: m.from, text, dex: mon?.dex })
     game.note('friend', text, { dex: mon?.dex })
   }
   hud.refreshSheet()
@@ -1164,20 +1693,45 @@ async function offerTrade(friendId: string, monId: string) {
   hudTrades = await cloud.trades()
   hud.refreshSheet()
 }
-/** Accept an offer by sending one of yours back; the friend's Pokémon arrives now. */
+/**
+ * Answer an offer with one of yours (stage 10). It waits at the pier and your friend decides.
+ * Without stage 10 on the server, the older one-step trade happens instead.
+ */
 async function acceptTrade(tradeId: number, monId: string) {
   const mon = tradeMon(monId)
   if (!mon || !game.canTrade(monId)) return hud.toast('That Pokémon cannot be traded.')
   const t = hudTrades.find((x) => x.id === tradeId)
+  const r = await cloud.tradeCounter(tradeId, mon)
+  if (r === 'missing') return oneStepTrade(tradeId, monId, mon, t)
+  if (r !== 'ok') return hud.toast(r === 'not tradeable' ? 'That Pokémon cannot be traded.' : 'That offer is no longer open.')
+  game.giveAway('mon', monId)
+  sfx('give')
+  hud.toast(`${game.name(mon.dex)} is waiting at the pier. ${t?.other ?? 'Your friend'} decides next.`, true)
+  game.note('friend', `Offered ${game.name(mon.dex)} back to ${t?.other ?? 'a friend'} in a trade.`, { dex: mon.dex })
+  hudTrades = await cloud.trades()
+  hud.refreshSheet()
+}
+async function oneStepTrade(tradeId: number, monId: string, mon: cloud.TradeMon, t?: cloud.Trade) {
   const got = await cloud.tradeAccept(tradeId, mon)
   if (!got) return hud.toast('That offer is no longer open.')
   game.giveAway('mon', monId)
-  const r = game.receiveTrade(got)
-  if (r) {
-    const text = r.from ? `You traded with ${t?.other ?? 'a friend'}. ${game.name(r.from)} evolved into ${game.name(r.mon.dex)}!` : `You traded with ${t?.other ?? 'a friend'} for a ${game.name(r.mon.dex)}.`
-    hud.say({ dex: r.mon.dex, emotion: 'Happy', text, wait: true })
-    game.note('friend', text, { dex: r.mon.dex })
-  }
+  traded(game.receiveTrade(got), t?.other)
+  hudTrades = await cloud.trades()
+  hud.refreshSheet()
+}
+function traded(r: ReturnType<Game['receiveTrade']>, other = 'a friend') {
+  if (!r) return
+  const text = r.from ? `You traded with ${other}. ${game.name(r.from)} evolved into ${game.name(r.mon.dex)}!` : `You traded with ${other} for a ${game.name(r.mon.dex)}.`
+  hud.say({ dex: r.mon.dex, emotion: 'Happy', text, wait: true })
+  game.note('friend', text, { dex: r.mon.dex })
+}
+/** Accept a friend's counter-offer: their Pokémon comes to you now, and yours goes to them. */
+async function confirmTrade(tradeId: number) {
+  const t = hudTrades.find((x) => x.id === tradeId)
+  const got = await cloud.tradeConfirm(tradeId)
+  if (!got) return hud.toast('That offer is no longer open.')
+  sfx('give')
+  traded(game.receiveTrade(got), t?.other)
   hudTrades = await cloud.trades()
   hud.refreshSheet()
 }
@@ -1213,12 +1767,14 @@ async function sendGift(friendId: string, friendName: string, kind: cloud.GiftKi
     const r = await cloud.sendGift(friendId, kind, payload)
     if (r !== 'ok') return hud.toast(r)
     game.giveAway(kind, ref)
+    game.friendIsland.gifts++ // Shaymin's wish counts gifts (Friend Island, 2026-11-30)
+    checkWishes()
     sfx('give')
     hud.toast(`Sent to ${friendName}.`)
     hud.refreshSheet()
   }
   if (kind === 'mon')
-    hud.say({
+    hud.ask({
       dex: payload.dex,
       text: `Send ${game.name(payload.dex!)} to ${friendName}? It leaves your island for good.`,
       actions: [
@@ -1256,8 +1812,16 @@ async function bootVisit(v: cloud.FriendScene & { id: string }) {
       location.href = location.pathname
       return
     }
+    if (b.dataset.v === 'sign') return openSign()
+    if (b.dataset.v === 'signed') {
+      const input = el.querySelector<HTMLInputElement>('.sign-text')!
+      b.disabled = true
+      const r = await cloud.visitMark(v.id, 'sign', input.value.trim() ? { text: input.value.trim().slice(0, 40) } : {})
+      el.querySelector('.sign-form')?.remove()
+      el.querySelector<HTMLButtonElement>('[data-v="sign"]')!.disabled = r === 'ok' || r === 'already today'
+      return said(r, input.value.trim() ? 'You signed the signpost and left your message.' : 'You signed the signpost.')
+    }
     b.disabled = true
-    if (b.dataset.v === 'sign') said(await cloud.visitMark(v.id, 'sign'), 'You signed the signpost.')
     if (b.dataset.v === 'food' && food) {
       const r = await cloud.visitMark(v.id, 'berry', { food: food.id })
       if (r === 'ok') {
@@ -1269,13 +1833,30 @@ async function bootVisit(v: cloud.FriendScene & { id: string }) {
       said(r, `You left ${/^[aeiou]/i.test(food.name) ? 'an' : 'a'} ${food.name} in the dish. It will draw their next visitor.`)
     }
   })
+  // signing carries a short message (Paul, 2026-11-30: "sign signpost just is a button, can't leave message")
+  function openSign() {
+    if (el.querySelector('.sign-form')) return el.querySelector<HTMLInputElement>('.sign-text')?.focus()
+    const form = document.createElement('div')
+    form.className = 'sign-form row-actions'
+    form.innerHTML = `<input class="px-input sign-text" maxlength="40" placeholder="A short message" aria-label="Your message" /><button class="px-btn small primary" data-v="signed">Sign</button>`
+    el.querySelector('.row-actions')!.before(form)
+    const input = form.querySelector<HTMLInputElement>('.sign-text')!
+    input.addEventListener('keydown', (e) => {
+      e.stopPropagation()
+      if (e.key === 'Enter') form.querySelector<HTMLButtonElement>('[data-v="signed"]')!.click()
+    })
+    input.focus()
+  }
   let petted = false
   canvas.addEventListener('click', async (e) => {
     const r = canvas.getBoundingClientRect()
     const x = ((e.clientX - r.left) / r.width) * W
     const y = ((e.clientY - r.top) / r.height) * H
     const c = scene.creatures.find((c) => Math.abs(c.x - x) < 11 && y > c.y - 26 && y < c.y + 3)
-    if (!c) return
+    if (!c) {
+      if (decorAt(scene, x, y)?.id === 'sign') openSign()
+      return
+    }
     scene.petAt(c)
     if (petted) return
     petted = true
@@ -1336,7 +1917,7 @@ function syncTitle() {
 
 // ---------- the Guide: Wooper explains one newly useful thing at a break (guide.ts) ----------
 function tellTip(tries = 0) {
-  if (!game || game.inSession || game.save.tutorial !== 'done' || catching || evo) return
+  if (!game || friendMode || game.inSession || game.save.tutorial !== 'done' || catching || evo) return
   // the tour already explained focusing and the pond
   if (!game.save.tips) game.save.tips = ['focus', 'habitats']
   if (hud.busy || !hud.sheetHidden) return tries < 12 ? after(5, () => tellTip(tries + 1)) : undefined
@@ -1367,7 +1948,7 @@ function cry(dex: number) {
     a = new Audio(`${import.meta.env.BASE_URL}cries/${dex}.mp3`)
     cries.set(dex, a)
   }
-  a.volume = 0.22 * (game.save.settings.volume ?? 1)
+  a.volume = game.save.settings.muted ? 0 : 0.22 * (game.save.settings.volume ?? 1)
   a.currentTime = 0
   void a.play().catch(() => {})
 }
@@ -1519,6 +2100,7 @@ async function showWaves() {
   const who = names.length === 1 ? names[0] : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`
   hud.say({ dex: lead(), emotion: 'Happy', text: `${who} waved.`, auto: 5000 })
   game.note('friend', `${who} waved.`)
+  mailIn({ kind: 'wave', from: who, text: `${who} waved.`, read: true })
 }
 
 // ---------- decorations ----------
@@ -1526,6 +2108,12 @@ function decorSlotOf(id: string) {
   return Object.entries(game.save.decor.slots).find(([, v]) => v === id)?.[0]
 }
 function saveDecor() {
+  if (friendMode) {
+    game.persist()
+    const d = game.friendIsland.decor
+    scene.setDecor(d.slots, d.pos)
+    return hud.refreshSheet()
+  }
   game.persist()
   cloud.publishScene(currentScene())
   scene.setDecor(game.save.decor.slots, game.save.decor.pos)
@@ -1539,6 +2127,12 @@ function onGame(e: GameEvent) {
     case 'sessionStart':
       sfx('start')
       hud.toast('Session started.')
+      // up here, everyone in the room hears it and can focus along (F2)
+      if (froom) {
+        const until = focusUntil()
+        if (until) froom.sendNote({ kind: 'focus', by: myName(), until, len: game.save.session?.length ?? undefined })
+        froom.sendHello(meAsMember())
+      }
       void refreshFriends()
       cancelCatch()
       scene.markWild = false
@@ -1564,7 +2158,10 @@ function onGame(e: GameEvent) {
         })
       syncSleep()
       scene.markWild = true
-      if (game.save.wild.length)
+      if (friendMode) friendSessionEnd(e.complete)
+      if (game.save.wild.length && friendMode)
+        after(e.complete ? 2.5 : 1, () => hud.say({ dex: lead(), text: game.save.wild.length === 1 ? `${game.name(game.save.wild[0].dex)} is waiting for you at home.` : `${game.save.wild.length} Pokémon are waiting for you at home.`, auto: 5500 }))
+      else if (game.save.wild.length)
         after(e.complete ? 2.5 : 1, () => {
           const n = game.save.wild.length
           if (n) hud.say({ dex: game.save.wild[0].dex, text: n === 1 ? `${game.name(game.save.wild[0].dex)} is waiting. Tap it to throw a ball.` : `${n} Pokémon are waiting. Tap one to throw a ball.`, auto: 5500 })
@@ -1572,13 +2169,15 @@ function onGame(e: GameEvent) {
       after(6, () => void showWaves())
       game.together = []
       after(8, () => void takeGifts())
+      after(12, holidayGift)
+      after(14, tellFriendIsland)
       break
     case 'sea':
       syncSea()
       break
     case 'passer':
       void spawnWild(e.wild, true)
-      hud.toast(e.wild.shiny ? `A shiny ${game.name(e.wild.dex)} came by!` : `${game.name(e.wild.dex)} came by.`)
+      hud.toast(friendMode ? `${game.name(e.wild.dex)} came by your home island. It will wait there.` : e.wild.shiny ? `A shiny ${game.name(e.wild.dex)} came by!` : `${game.name(e.wild.dex)} came by.`)
       game.note('visit', e.wild.shiny ? `A shiny ${game.name(e.wild.dex)} came by.` : `A wild ${game.name(e.wild.dex)} came by.`, { dex: e.wild.dex })
       break
     case 'milestone': {
@@ -1661,6 +2260,7 @@ function onGame(e: GameEvent) {
       // a landmark rebuilt (L1): Wooper tells a little more of the story
       calm('unlock')
       const r = RESTORE.find((x) => x.id === e.id)!
+      if (r.id === 'hut') arrange?.makeRoomForHut()
       syncLandmarks()
       game.note('other', `Restored ${({ hut: 'the Pokémon Center hut', lighthouse: 'the lighthouse', pier: 'the old pier' } as Record<string, string>)[r.id]}.`)
       r.story.forEach((text, i) => hud.say({ dex: GUIDE_DEX, emotion: i === 0 ? 'Happy' : 'Normal', text, wait: true }))
@@ -1732,6 +2332,13 @@ function onGame(e: GameEvent) {
       queueEvolution(e.mon, e.to)
       break
     case 'minute':
+      if (friendMode) {
+        // what the Friend Island's wishes count (docs/FRIEND_ISLAND.md)
+        const fi = game.friendIsland
+        fi.minutes++
+        if (game.together.length) fi.together++
+        if (fi.minutes % 30 === 0) checkWishes()
+      }
       // a Pokémon you allowed to evolve again catches up at the next focused minute
       for (const m of game.party) {
         const to = game.evolutionDue(m)
@@ -1890,6 +2497,7 @@ setInterval(() => {
     wantsMusic(clockOwner && !dungeonPlaying())
   }
   if (game) syncTitle()
+  if (game && !visitData) syncBottle() // reading Mail takes the bottle away
   if (clockOwner) game?.beat()
   if (game && scene.weather !== game.weather) scene.weather = game.weather
   if (game) syncNest()
@@ -2009,7 +2617,8 @@ const CHEATS: { title: string; items: [string, string][] }[] = [
   { title: 'Time', items: [['h-7', 'Morning'], ['h-13', 'Noon'], ['h-19', 'Dusk'], ['h-22', 'Night'], ['clock', 'My clock']] },
   { title: 'Growth', items: [['evolve', 'Lead ready to evolve'], ['stone', 'A stone washes ashore'], ['bond', 'Lead: 10 h bond'], ['lv20', 'Party to Lv 20'], ['strong', 'Party to Lv 34']] },
   { title: 'Eggs', items: [['egg', 'An egg'], ['daycare-egg', 'Day Care egg now'], ['hatch-now', 'Hatch eggs now'], ['jobs-now', 'Jobs pay out now'], ['expedition-back', 'Expedition returns']] },
-  { title: 'Friends', items: [['fakefriend', 'A friend studies too'], ['fakewave', 'A friend waves'], ['fakegift', 'Gifts arrive']] },
+  { title: 'Friends', items: [['fakefriend', 'A friend studies too'], ['fakewave', 'A friend waves'], ['fakegift', 'Gifts arrive'], ['holiday', 'The holiday tree']] },
+  { title: 'Sky', items: [['fi-unlock', 'Open the Friend Island'], ['fi-fly', 'Fly up or home'], ['fi-myth', 'A mythical appears'], ['fi-mew', 'Mew appears'], ['fi-wishes', 'Grant every wish'], ['fi-shells', '+600 shells']] },
   { title: 'Items', items: [['shells', '+300 shells'], ['stars', '+5 Star Pieces'], ['balls', '+5 of each ball'], ['berries', '+3 berries'], ['foods', '+3 of each food']] },
   { title: 'Progress', items: [['hours', '+5 focused hours'], ['dexfill', 'Catch 70% of this dex'], ['unlock', 'Unlock Frost Isle'], ['guardian-reset', 'Un-beat this guardian'], ['dungeon', 'Enter the dungeon'], ['sail-frost', 'Sail to Frost Isle'], ['sail-home', 'Sail home']] },
   { title: 'Away', items: [['checkin', 'Ask "still studying?"'], ['idle', '10 idle minutes'], ['lock', 'Screen lock'], ['active', 'Activity'], ['gap', 'A 10-minute sleep']] },
@@ -2171,10 +2780,38 @@ function cheat(d: string) {
     hud.toast(game.together.length ? 'Studying with Mina. Shells are doubled.' : 'Mina is visiting.')
   }
   if (d === 'fakewave') hud.say({ dex: lead(), emotion: 'Happy', text: 'Mina waved.', auto: 4000 })
+  if (d === 'fi-unlock') {
+    game.friendIsland.told = false
+    unlockFriendIsland()
+  }
+  if (d === 'fi-fly') return friendMode ? flyHome() : (game.friendIsland.unlocked || unlockFriendIsland(), flyToFriendIsland())
+  if (d === 'fi-myth' || d === 'fi-mew') {
+    if (!friendMode || !friendHost) return hud.toast('Fly up to your own Friend Island first.')
+    const fi = game.friendIsland
+    const open = WISHES.filter((w) => !fi.residents.some((r) => r.dex === w.dex)).map((w) => w.dex)
+    const dex = d === 'fi-mew' ? 151 : open[Math.floor(Math.random() * open.length)] ?? 151
+    fi.encounter = { dex, level: 30, tries: 0 }
+    game.persist()
+    void syncEncounter(true)
+  }
+  if (d === 'fi-wishes') {
+    const fi = game.friendIsland
+    Object.assign(fi, { together: 600, crowd: 3, gifts: 10, coop: 1, minutes: 1200, guests: ['a', 'b', 'c'], days: ['1', '2', '3', '4', '5', '6', '7'] })
+    checkWishes()
+  }
+  if (d === 'fi-shells') game.save.shells += 600
+  if (d === 'holiday') {
+    // the gift comes again this season, even outside it
+    game.save.holidayGift = undefined
+    game.save.mail = (game.save.mail ?? []).filter((m) => m.kind !== 'holiday')
+    game.save.decor.owned = game.save.decor.owned.filter((x) => x !== 'xmastree')
+    for (const k of Object.keys(game.save.decor.slots)) if (game.save.decor.slots[k] === 'xmastree') game.save.decor.slots[k] = null
+    holidayGift(true)
+  }
   if (d === 'fakegift') {
     for (const [kind, payload] of [['mon', { dex: 133, level: 12 }], ['egg', { dex: 393 }], ['item', { id: 'ultra-ball', n: 2 }]] as const) {
       const m = game.receive(kind, payload)
-      hud.say({ dex: m?.dex ?? lead(), emotion: 'Happy', text: `Mina sent you ${kind === 'mon' ? game.name(133) : kind === 'egg' ? 'an egg' : '2 Ultra Balls'}!`, auto: 4000 })
+      mailIn({ kind: 'gift', from: 'Mina', dex: m?.dex, text: `Mina sent you ${kind === 'mon' ? game.name(133) : kind === 'egg' ? 'an egg' : '2 Ultra Balls'}.` })
     }
   }
   const addHours = (h: number) => {
@@ -2276,7 +2913,11 @@ async function boot() {
   const [m, roster] = await Promise.all([loadManifest(), fetch(import.meta.env.BASE_URL + `data/roster.json?v=${__BUILD__}`).then((r) => r.json())])
   manifest = m
   game = new Game((roster as { species: Roster }).species)
-  initAudio({ sounds: () => game.save.settings.sound !== false, music: () => game.save.settings.music !== false, volume: () => game.save.settings.volume ?? 1 })
+  if (friendMode && (!game.hasStarter || game.save.tutorial !== 'done' || (friendHost && !game.friendIsland.unlocked))) {
+    location.replace(location.pathname) // not open yet: back home
+    return
+  }
+  initAudio({ sounds: () => game.save.settings.sound !== false, music: () => game.save.settings.music !== false, volume: () => (game.save.settings.muted ? 0 : game.save.settings.volume ?? 1) })
   musicTrack(islandTrack())
   wantsMusic(clockOwner && !dungeonPlaying())
   // fire types light up the dark around them
@@ -2348,6 +2989,31 @@ async function boot() {
         arrange.open(id)
       },
       moveDecor: (id) => arrange.open(id),
+      setReach: (id, level) => setReach(id, level),
+      friendMode,
+      friendUnlocked: () => !!game.save.friend?.unlocked,
+      flyFriend: () => flyToFriendIsland(),
+      flyHome,
+      friendDecor,
+      friendCatalog: () => EXTRA_DEFS,
+      wishes: () => {
+        const fi = game.friendIsland
+        return WISHES.map((w) => ({
+          dex: w.dex,
+          name: game.name(w.dex),
+          goal: w.goal,
+          have: w.have(fi),
+          need: w.need,
+          unit: w.unit,
+          granted: fi.granted.includes(String(w.dex)),
+          decor: w.decorName,
+          caught: fi.residents.some((r) => r.dex === w.dex),
+          seen: game.save.seen.includes(w.dex),
+        }))
+      },
+      friendRoom: () => (friendMode ? { code: friendRoomCode ?? myRoomCode(), host: friendHost, hostName, members: [...members.values()].map((m) => m.name) } : null),
+      inviteFriendIsland: (id, name) => void inviteFriendIsland(id, name),
+      joinFriendIsland: (code) => flyToFriendIsland(code),
       arrange: () => arrange.open(),
       islandArrow,
       storeDecor: (id) => {
@@ -2395,9 +3061,20 @@ async function boot() {
       },
       setVolume: (v) => {
         game.save.settings.volume = v
+        game.save.settings.muted = false
         game.persist()
         applyVolume()
         sfx('click')
+        hud.syncSound()
+        hud.refreshSheet()
+      },
+      setSoundLevel: (level) => {
+        const st = game.save.settings
+        st.muted = level === 'muted'
+        if (level !== 'muted') st.volume = level === 'low' ? 0.5 : 1
+        game.persist()
+        applyVolume()
+        if (level !== 'muted') sfx('click')
         hud.refreshSheet()
       },
       toggleAlarm: () => {
@@ -2419,6 +3096,7 @@ async function boot() {
       trades: () => hudTrades,
       tradeOffer: (fid, mid) => void offerTrade(fid, mid),
       tradeAccept: (tid, mid) => void acceptTrade(tid, mid),
+      tradeConfirm: (tid) => void confirmTrade(tid),
       tradeDecline: (tid) => void (async () => {
         await cloud.tradeDecline(tid)
         await takeTrades() // a taken-back offer comes home at once
@@ -2469,7 +3147,8 @@ async function boot() {
     },
     creditsHtml,
   )
-  arrange = createArrange({ canvas, scene, game, hud, save: saveDecor })
+  arrange = createArrange({ canvas, scene, game, hud, save: saveDecor, landmarks: syncLandmarks, place: friendMode ? friendPlace() : undefined })
+  if (!friendMode) arrange.makeRoomForHut() // a hut rebuilt before it stood on the lawn (2026-11-30) clears its spot
   // a press outside an open window closes it, and that press does nothing else
   let swallow = false
   win.addEventListener(
@@ -2560,11 +3239,12 @@ async function boot() {
       game.persist()
     }
   }
-  scene.setDecor(game.save.decor.slots, game.save.decor.pos)
+  if (friendMode) arriveFriendIsland()
+  else scene.setDecor(game.save.decor.slots, game.save.decor.pos)
   syncLandmarks()
   scene.festival = game.festival
-  scene.setHabitats(game.save.habitats)
-  scene.setBait(game.save.bait)
+  scene.setHabitats(friendMode ? [] : game.save.habitats)
+  scene.setBait(friendMode ? null : game.save.bait)
   void placeGuardian()
   game.hour = () => hourOverride ?? clockHour()
   syncWild()
@@ -2589,6 +3269,28 @@ async function boot() {
   syncSleep(true)
   buildDebug()
   startLoop()
+  after(10, holidayGift)
+  if (!friendMode) after(16, checkWishes)
+}
+
+/**
+ * The holiday gift (Paul, 2026-11-30): once a season, from late November to early January, everyone
+ * gets a Christmas tree to place if they want. It washes up in a bottle like friends' gifts, its
+ * letter in Mail has Place it, and the Journal keeps a line. It stays in Decor for later years.
+ */
+function holidayGift(any = false) {
+  const d = new Date()
+  const m = d.getMonth()
+  const inSeason = any || (m === 10 && d.getDate() >= 25) || m === 11 || (m === 0 && d.getDate() <= 6)
+  const season = m === 0 ? d.getFullYear() - 1 : d.getFullYear()
+  if (!inSeason || game.save.holidayGift === season || game.save.tutorial !== 'done' || game.inSession) return
+  game.save.holidayGift = season
+  if (!game.save.decor.owned.includes('xmastree')) game.save.decor.owned.push('xmastree')
+  game.persist()
+  game.note('other', 'A Christmas tree came as a holiday gift.')
+  // it comes in a bottle, like friends' gifts, and its letter has Place it (Paul: "a gift in their inbox")
+  mailIn({ kind: 'holiday', from: 'Wooper', dex: GUIDE_DEX, text: 'Wooper left you a Christmas tree for the holidays.', place: 'xmastree', key: `holiday:${season}` })
+  hud.refreshSheet()
 }
 
 function creditsHtml() {

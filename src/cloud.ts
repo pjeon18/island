@@ -35,6 +35,9 @@ export interface FriendRequest {
   name: string
 }
 
+/** The highest National Pokédex number the island knows (all nine generations since 2026-11-18). */
+const MAX_DEX = 1025
+
 let supa: SupabaseClient | null = null
 let session: Session | null = null
 let me: Me | null = null
@@ -227,7 +230,7 @@ export async function listFriends(): Promise<{ friends: Friend[]; requests: Frie
     party: (Array.isArray(x.party) ? x.party : [])
       .slice(0, 3)
       .map((p: { dex?: unknown; level?: unknown }) => ({ dex: Number(p.dex) | 0, level: Number(p.level) | 0 }))
-      .filter((p) => p.dex >= 1 && p.dex <= 493),
+      .filter((p) => p.dex >= 1 && p.dex <= MAX_DEX),
     dexCount: Number(x.dex_count) | 0,
     dayMin: Number(x.day_min) | 0,
     studying: x.studying === true,
@@ -334,7 +337,7 @@ export async function friendScene(id: string): Promise<FriendScene | string> {
   return {
     name: String(row.name ?? '').slice(0, 20),
     handle: String(row.handle ?? ''),
-    party: (Array.isArray(row.party) ? row.party : []).slice(0, 3).map((p: { dex?: unknown; level?: unknown }) => ({ dex: Number(p.dex) | 0, level: Number(p.level) | 0 })).filter((p) => p.dex >= 1 && p.dex <= 493),
+    party: (Array.isArray(row.party) ? row.party : []).slice(0, 3).map((p: { dex?: unknown; level?: unknown }) => ({ dex: Number(p.dex) | 0, level: Number(p.level) | 0 })).filter((p) => p.dex >= 1 && p.dex <= MAX_DEX),
     scene: { island: sc.island === 'frost' || sc.island === 'ember' ? sc.island : 'home', habitats: Array.isArray(sc.habitats) ? sc.habitats.map(String) : [], decor: sc.decor && typeof sc.decor === 'object' ? (sc.decor as Record<string, string>) : {}, pos: cleanPos(sc.pos) },
     studying: row.studying === true,
   }
@@ -423,10 +426,16 @@ export interface Trade {
   id: number
   other: string // the friend's name
   mine: boolean // you offered it
-  state: 'offered' | 'accepted' | 'declined' | 'done' | 'returned'
+  state: 'offered' | 'countered' | 'agreed' | 'refused' | 'accepted' | 'declined' | 'done' | 'returned'
   offered: TradeMon
   back: TradeMon | null
   expired: boolean
+  /**
+   * What the trade needs from you (stage 10): answer an offer, decide on a counter-offer, wait for
+   * the friend, or collect what came back. Before stage 10 the server sends none, and it is worked
+   * out from the state.
+   */
+  todo: 'answer' | 'decide' | 'wait' | 'claim'
 }
 const asMon = (x: unknown): TradeMon | null => {
   const o = x as Record<string, unknown> | null
@@ -453,26 +462,49 @@ export async function trades(): Promise<Trade[]> {
   const r = await rpc8<Record<string, unknown>[]>('island_trades', {}, [])
   if (!Array.isArray(r)) return []
   return r
-    .map((t) => ({ id: Number(t.id), other: String(t.other_name ?? 'A friend').slice(0, 20), mine: !!t.mine, state: String(t.state) as Trade['state'], offered: asMon(t.sender_mon)!, back: asMon(t.recipient_mon), expired: !!t.expired }))
+    .map((t) => {
+      const mine = !!t.mine
+      const state = String(t.state) as Trade['state']
+      const expired = !!t.expired
+      const todo = (['answer', 'decide', 'wait', 'claim'].includes(String(t.todo)) ? t.todo : mine ? (state === 'offered' && !expired ? 'wait' : 'claim') : 'answer') as Trade['todo']
+      return { id: Number(t.id), other: String(t.other_name ?? 'A friend').slice(0, 20), mine, state, offered: asMon(t.sender_mon)!, back: asMon(t.recipient_mon), expired, todo }
+    })
     .filter((t) => t.offered)
+}
+/**
+ * Answer an offer with one of yours (stage 10). The friend then decides. 'ok', 'gone' (the offer
+ * is no longer open), or 'missing' when stage 10 has not been run (then use tradeAccept, the
+ * older one-step trade).
+ */
+export async function tradeCounter(id: number, mon: TradeMon): Promise<string> {
+  if (!hasStage8() || !supa) return 'gone'
+  const { data, error } = await supa.rpc('island_trade_counter', { p_id: id, p_mon: mon })
+  if (missing(error)) return 'missing'
+  if (error) return 'gone'
+  return String(data)
+}
+/** Accept a friend's counter-offer: returns their Pokémon, which comes to you now, or null. */
+export async function tradeConfirm(id: number): Promise<TradeMon | null> {
+  const r = await rpc8<unknown>('island_trade_confirm', { p_id: id }, null)
+  return r && !(r as { error?: string }).error ? asMon(r) : null
 }
 /** Accept an offer by sending one of yours: returns the Pokémon you receive, or null. */
 export async function tradeAccept(id: number, mon: TradeMon): Promise<TradeMon | null> {
   const r = await rpc8<unknown>('island_trade_accept', { p_id: id, p_mon: mon }, null)
   return r && !(r as { error?: string }).error ? asMon(r) : null
 }
-/** Say no to an offer, or take back your own. */
+/** Say no to an offer or a counter-offer, or call off your own. */
 export async function tradeDecline(id: number) {
   await rpc8('island_trade_decline', { p_id: id }, null)
 }
-/** Claim what a trade of yours brought back: the friend's Pokémon, or yours if declined or expired. */
+/** Collect what a trade brought you: the friend's Pokémon, or yours back if it was called off or expired. */
 export async function tradeClaim(id: number): Promise<{ kind: 'traded' | 'returned'; mon: TradeMon } | null> {
   const r = (await rpc8<Record<string, unknown> | null>('island_trade_claim', { p_id: id }, null)) as Record<string, unknown> | null
   if (!r || r.error) return null
   const mon = asMon(r.mon)
   return mon ? { kind: r.kind === 'traded' ? 'traded' : 'returned', mon } : null
 }
-/** Leave something on a friend's island: a food in the dish, your name on the signpost, a pet. */
+/** Leave something on a friend's island: a food in the dish, your name and a message on the signpost, a pet. */
 export async function visitMark(to: string, kind: 'berry' | 'sign' | 'pet', payload: Record<string, unknown> = {}): Promise<string> {
   if (!hasStage8()) return 'This is not set up yet.'
   const r = await rpc8<string>('island_visit_mark', { p_to: to, p_kind: kind, p_payload: payload }, 'This is not set up yet.')
@@ -482,7 +514,7 @@ export interface VisitMark {
   id: number
   from: string
   kind: 'berry' | 'sign' | 'pet'
-  payload: { food?: string; dex?: number }
+  payload: { food?: string; dex?: number; text?: string }
 }
 /** What friends left on your island since you last looked; marks them seen. */
 export async function takeVisitMarks(): Promise<VisitMark[]> {

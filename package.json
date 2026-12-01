@@ -12,7 +12,8 @@
     "desktop:build": "tauri build",
     "test:sql": "node supabase/test/run.mjs",
     "test:sql7": "node supabase/test/stage7.mjs",
-    "test:sql8": "node supabase/test/stage8.mjs"
+    "test:sql8": "node supabase/test/stage8.mjs",
+    "test:sql10": "node supabase/test/stage10.mjs"
   },
   "devDependencies": {
     "@electric-sql/pglite": "^0.2.17",

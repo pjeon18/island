@@ -4977,6 +4977,130 @@
     ]
    }
   },
+  "0151": {
+   "name": "Mew",
+   "shadowSize": 1,
+   "anims": {
+    "Idle": {
+     "w": 32,
+     "h": 56,
+     "durations": [
+      12,
+      8,
+      12,
+      8
+     ]
+    },
+    "Walk": {
+     "w": 40,
+     "h": 64,
+     "durations": [
+      8,
+      8,
+      8,
+      8,
+      8,
+      8
+     ]
+    },
+    "Sleep": {
+     "w": 24,
+     "h": 56,
+     "durations": [
+      16,
+      12,
+      16,
+      16,
+      12,
+      16
+     ]
+    },
+    "Hop": {
+     "w": 40,
+     "h": 104,
+     "durations": [
+      2,
+      1,
+      2,
+      3,
+      4,
+      4,
+      3,
+      2,
+      1,
+      2
+     ]
+    },
+    "Eat": {
+     "w": 24,
+     "h": 40,
+     "durations": [
+      6,
+      8,
+      6,
+      8
+     ]
+    },
+    "Laying": {
+     "w": 24,
+     "h": 16,
+     "durations": [
+      12
+     ]
+    },
+    "Nod": {
+     "w": 24,
+     "h": 56,
+     "durations": [
+      6,
+      8,
+      6
+     ]
+    },
+    "LookUp": {
+     "w": 24,
+     "h": 40,
+     "durations": [
+      6,
+      6
+     ]
+    }
+   },
+   "portraits": [
+    "Normal",
+    "Happy"
+   ],
+   "credits": {
+    "sprite": [
+     {
+      "name": "CHUNSOFT",
+      "contact": "https://www.spike-chunsoft.com/"
+     },
+     {
+      "name": "JFain",
+      "contact": ""
+     }
+    ],
+    "portrait": [
+     {
+      "name": "CHUNSOFT",
+      "contact": "https://www.spike-chunsoft.com/"
+     },
+     {
+      "name": "Mojo",
+      "contact": ""
+     },
+     {
+      "name": "G〜",
+      "contact": "https://bsky.app/profile/justtr4sh.pmd.social"
+     },
+     {
+      "name": "baronessfaron",
+      "contact": ""
+     }
+    ]
+   }
+  },
   "0152": {
    "name": "Chikorita",
    "shadowSize": 1,
@@ -9360,6 +9484,131 @@
     ]
    }
   },
+  "0251": {
+   "name": "Celebi",
+   "shadowSize": 1,
+   "anims": {
+    "Idle": {
+     "w": 24,
+     "h": 56,
+     "durations": [
+      8,
+      7,
+      6,
+      6,
+      6,
+      7
+     ]
+    },
+    "Walk": {
+     "w": 24,
+     "h": 48,
+     "durations": [
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4
+     ]
+    },
+    "Sleep": {
+     "w": 24,
+     "h": 56,
+     "durations": [
+      8,
+      8,
+      26,
+      8,
+      8,
+      26
+     ]
+    },
+    "Hop": {
+     "w": 24,
+     "h": 88,
+     "durations": [
+      2,
+      1,
+      2,
+      3,
+      4,
+      4,
+      3,
+      2,
+      1,
+      2
+     ]
+    },
+    "Eat": {
+     "w": 24,
+     "h": 48,
+     "durations": [
+      6,
+      8,
+      6,
+      8
+     ]
+    },
+    "Laying": {
+     "w": 32,
+     "h": 24,
+     "durations": [
+      30
+     ]
+    },
+    "Nod": {
+     "w": 32,
+     "h": 48,
+     "durations": [
+      6,
+      8,
+      6
+     ]
+    },
+    "LookUp": {
+     "w": 24,
+     "h": 48,
+     "durations": [
+      6,
+      6,
+      6
+     ]
+    }
+   },
+   "portraits": [
+    "Normal",
+    "Happy"
+   ],
+   "credits": {
+    "sprite": [
+     {
+      "name": "CHUNSOFT",
+      "contact": "https://www.spike-chunsoft.com/"
+     },
+     {
+      "name": "Smalusion",
+      "contact": "https://twitter.com/Smalusion"
+     },
+     {
+      "name": "Emmuffin",
+      "contact": "https://twitter.com/Ernmuffin"
+     }
+    ],
+    "portrait": [
+     {
+      "name": "CHUNSOFT",
+      "contact": "https://www.spike-chunsoft.com/"
+     },
+     {
+      "name": "leafia_barrett",
+      "contact": "leafbarrett@gmail.com"
+     }
+    ]
+   }
+  },
   "0252": {
    "name": "Treecko",
    "shadowSize": 1,
@@ -12233,6 +12482,131 @@
     ]
    }
   },
+  "0385": {
+   "name": "Jirachi",
+   "shadowSize": 1,
+   "anims": {
+    "Idle": {
+     "w": 40,
+     "h": 48,
+     "durations": [
+      12,
+      8,
+      12,
+      8
+     ]
+    },
+    "Walk": {
+     "w": 40,
+     "h": 48,
+     "durations": [
+      6,
+      6,
+      6,
+      6,
+      6,
+      6,
+      6,
+      6,
+      6
+     ]
+    },
+    "Sleep": {
+     "w": 24,
+     "h": 48,
+     "durations": [
+      8,
+      8,
+      8,
+      24,
+      8,
+      8,
+      8,
+      24
+     ]
+    },
+    "Hop": {
+     "w": 40,
+     "h": 88,
+     "durations": [
+      2,
+      1,
+      2,
+      3,
+      4,
+      4,
+      3,
+      2,
+      1,
+      2
+     ]
+    },
+    "Eat": {
+     "w": 24,
+     "h": 32,
+     "durations": [
+      6,
+      8,
+      6,
+      8
+     ]
+    },
+    "Laying": {
+     "w": 32,
+     "h": 24,
+     "durations": [
+      12
+     ]
+    },
+    "Nod": {
+     "w": 40,
+     "h": 40,
+     "durations": [
+      6,
+      8,
+      6
+     ]
+    },
+    "LookUp": {
+     "w": 24,
+     "h": 40,
+     "durations": [
+      6,
+      6
+     ]
+    }
+   },
+   "portraits": [
+    "Normal",
+    "Happy"
+   ],
+   "credits": {
+    "sprite": [
+     {
+      "name": "CHUNSOFT",
+      "contact": "https://www.spike-chunsoft.com/"
+     },
+     {
+      "name": "Grimlin",
+      "contact": "https://twitter.com/Griimlin"
+     }
+    ],
+    "portrait": [
+     {
+      "name": "CHUNSOFT",
+      "contact": "https://www.spike-chunsoft.com/"
+     },
+     {
+      "name": "Mojo",
+      "contact": ""
+     },
+     {
+      "name": "Emmuffin",
+      "contact": "https://twitter.com/Ernmuffin"
+     }
+    ]
+   }
+  },
   "0387": {
    "name": "Turtwig",
    "shadowSize": 1,
@@ -14625,6 +14999,200 @@
      },
      {
       "name": "JFain",
+      "contact": ""
+     },
+     {
+      "name": "baronessfaron",
+      "contact": ""
+     }
+    ]
+   }
+  },
+  "0492": {
+   "name": "Shaymin",
+   "shadowSize": 1,
+   "anims": {
+    "Idle": {
+     "w": 24,
+     "h": 24,
+     "durations": [
+      40,
+      14,
+      16,
+      14
+     ]
+    },
+    "Walk": {
+     "w": 24,
+     "h": 24,
+     "durations": [
+      10,
+      12,
+      10,
+      12
+     ]
+    },
+    "Sleep": {
+     "w": 24,
+     "h": 24,
+     "durations": [
+      30,
+      35
+     ]
+    },
+    "Hop": {
+     "w": 24,
+     "h": 72,
+     "durations": [
+      2,
+      1,
+      2,
+      3,
+      4,
+      4,
+      3,
+      2,
+      1,
+      2
+     ]
+    },
+    "Eat": {
+     "w": 24,
+     "h": 24,
+     "durations": [
+      6,
+      8,
+      6,
+      8
+     ]
+    },
+    "Laying": {
+     "w": 24,
+     "h": 16,
+     "durations": [
+      12
+     ]
+    },
+    "Nod": {
+     "w": 24,
+     "h": 24,
+     "durations": [
+      6,
+      8,
+      6
+     ]
+    },
+    "LookUp": {
+     "w": 24,
+     "h": 24,
+     "durations": [
+      6,
+      6
+     ]
+    }
+   },
+   "portraits": [
+    "Normal",
+    "Happy"
+   ],
+   "credits": {
+    "sprite": [
+     {
+      "name": "CHUNSOFT",
+      "contact": "https://www.spike-chunsoft.com/"
+     },
+     {
+      "name": "JFain",
+      "contact": ""
+     }
+    ],
+    "portrait": [
+     {
+      "name": "CHUNSOFT",
+      "contact": "https://www.spike-chunsoft.com/"
+     },
+     {
+      "name": "Mojo",
+      "contact": ""
+     }
+    ]
+   }
+  },
+  "0494": {
+   "name": "Victini",
+   "shadowSize": 1,
+   "anims": {
+    "Idle": {
+     "w": 24,
+     "h": 56,
+     "durations": [
+      40,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4
+     ]
+    },
+    "Walk": {
+     "w": 24,
+     "h": 64,
+     "durations": [
+      4,
+      4,
+      4,
+      4,
+      8,
+      8,
+      8,
+      8,
+      8
+     ]
+    },
+    "Sleep": {
+     "w": 32,
+     "h": 32,
+     "durations": [
+      30,
+      35
+     ]
+    },
+    "Hop": {
+     "w": 32,
+     "h": 96,
+     "durations": [
+      2,
+      1,
+      2,
+      3,
+      4,
+      4,
+      3,
+      2,
+      1,
+      2
+     ]
+    }
+   },
+   "portraits": [
+    "Normal",
+    "Happy"
+   ],
+   "credits": {
+    "sprite": [
+     {
+      "name": "baronessfaron",
+      "contact": ""
+     }
+    ],
+    "portrait": [
+     {
+      "name": "mucrush",
+      "contact": "https://www.deviantart.com/mucrush"
+     },
+     {
+      "name": "MonochromeKirby",
       "contact": ""
      },
      {
@@ -17969,6 +18537,131 @@
     ]
    }
   },
+  "0648": {
+   "name": "Meloetta",
+   "shadowSize": 0,
+   "anims": {
+    "Idle": {
+     "w": 24,
+     "h": 48,
+     "durations": [
+      6,
+      12,
+      12,
+      20,
+      12,
+      12,
+      6
+     ]
+    },
+    "Walk": {
+     "w": 24,
+     "h": 40,
+     "durations": [
+      8,
+      12,
+      8,
+      12
+     ]
+    },
+    "Sleep": {
+     "w": 24,
+     "h": 40,
+     "durations": [
+      30,
+      35
+     ]
+    },
+    "Hop": {
+     "w": 24,
+     "h": 88,
+     "durations": [
+      2,
+      1,
+      2,
+      3,
+      4,
+      4,
+      3,
+      2,
+      1,
+      2
+     ]
+    },
+    "Eat": {
+     "w": 24,
+     "h": 40,
+     "durations": [
+      6,
+      8,
+      6,
+      8
+     ]
+    },
+    "Laying": {
+     "w": 32,
+     "h": 32,
+     "durations": [
+      12
+     ]
+    },
+    "Nod": {
+     "w": 24,
+     "h": 40,
+     "durations": [
+      6,
+      8,
+      6
+     ]
+    },
+    "LookUp": {
+     "w": 24,
+     "h": 40,
+     "durations": [
+      6,
+      6
+     ]
+    }
+   },
+   "portraits": [
+    "Normal",
+    "Happy"
+   ],
+   "credits": {
+    "sprite": [
+     {
+      "name": "baronessfaron",
+      "contact": ""
+     },
+     {
+      "name": "Ariakyu",
+      "contact": "https://www.reddit.com/u/SoggyMinimum8386/s/0ULdU1GVNj"
+     }
+    ],
+    "portrait": [
+     {
+      "name": "Morei",
+      "contact": "https://bsky.app/profile/murpia57.bsky.social"
+     },
+     {
+      "name": "Deleca7755",
+      "contact": "<https://www.deviantart.com/deleca-7755>"
+     },
+     {
+      "name": "Emboarger",
+      "contact": ""
+     },
+     {
+      "name": "SkeleSpider",
+      "contact": "https://linktr.ee/skelespider"
+     },
+     {
+      "name": "Ariakyu",
+      "contact": "https://www.reddit.com/u/SoggyMinimum8386/s/0ULdU1GVNj"
+     }
+    ]
+   }
+  },
   "0650": {
    "name": "Chespin",
    "shadowSize": 1,
@@ -20152,6 +20845,210 @@
      {
       "name": "Noivern",
       "contact": "https://twitter.com/notarealnoivern"
+     }
+    ]
+   }
+  },
+  "0719": {
+   "name": "Diancie",
+   "shadowSize": 0,
+   "anims": {
+    "Idle": {
+     "w": 24,
+     "h": 56,
+     "durations": [
+      12,
+      12,
+      12,
+      12,
+      8,
+      8,
+      8,
+      8
+     ]
+    },
+    "Walk": {
+     "w": 32,
+     "h": 56,
+     "durations": [
+      8,
+      8,
+      10,
+      8,
+      10
+     ]
+    },
+    "Sleep": {
+     "w": 24,
+     "h": 56,
+     "durations": [
+      16,
+      12,
+      16,
+      16,
+      12,
+      16
+     ]
+    },
+    "Hop": {
+     "w": 24,
+     "h": 96,
+     "durations": [
+      2,
+      1,
+      2,
+      3,
+      4,
+      4,
+      3,
+      2,
+      1,
+      2
+     ]
+    },
+    "Eat": {
+     "w": 24,
+     "h": 40,
+     "durations": [
+      6,
+      8,
+      6,
+      8
+     ]
+    },
+    "Laying": {
+     "w": 40,
+     "h": 24,
+     "durations": [
+      12
+     ]
+    },
+    "Nod": {
+     "w": 24,
+     "h": 40,
+     "durations": [
+      6,
+      8,
+      6
+     ]
+    },
+    "LookUp": {
+     "w": 24,
+     "h": 40,
+     "durations": [
+      6,
+      6,
+      6
+     ]
+    }
+   },
+   "portraits": [
+    "Normal",
+    "Happy"
+   ],
+   "credits": {
+    "sprite": [
+     {
+      "name": "Emmuffin",
+      "contact": "https://twitter.com/Ernmuffin"
+     }
+    ],
+    "portrait": [
+     {
+      "name": "baronessfaron",
+      "contact": ""
+     },
+     {
+      "name": "",
+      "contact": ""
+     }
+    ]
+   }
+  },
+  "0720": {
+   "name": "Hoopa",
+   "shadowSize": 1,
+   "anims": {
+    "Idle": {
+     "w": 32,
+     "h": 48,
+     "durations": [
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      6,
+      6,
+      6,
+      6,
+      8,
+      8,
+      8,
+      8
+     ]
+    },
+    "Walk": {
+     "w": 32,
+     "h": 48,
+     "durations": [
+      7,
+      7,
+      9,
+      9,
+      9,
+      7,
+      7,
+      7
+     ]
+    },
+    "Sleep": {
+     "w": 24,
+     "h": 40,
+     "durations": [
+      14,
+      12,
+      20,
+      14,
+      12,
+      20
+     ]
+    },
+    "Hop": {
+     "w": 32,
+     "h": 80,
+     "durations": [
+      2,
+      1,
+      2,
+      3,
+      4,
+      4,
+      3,
+      2,
+      1,
+      2
+     ]
+    }
+   },
+   "portraits": [
+    "Normal",
+    "Happy"
+   ],
+   "credits": {
+    "sprite": [
+     {
+      "name": "programmedsleepstate",
+      "contact": "<@224476380790915072>"
+     }
+    ],
+    "portrait": [
+     {
+      "name": "programmedsleepstate",
+      "contact": "<@224476380790915072>"
      }
     ]
    }

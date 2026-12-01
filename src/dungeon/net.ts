@@ -35,6 +35,7 @@ export interface Start {
   seed: number
   floor: number
   mine: number[] // actor ids the guest controls (its lead first)
+  prison?: number // the floor with the caged Pokémon, so the guest builds the same floor (2026-11-30)
 }
 /** guest -> host, about 20 times a second */
 export interface Input {
@@ -50,9 +51,10 @@ export interface Input {
 export type Snap = Record<string, unknown>
 /** host -> guest: things that happen once */
 export interface Event {
-  kind: 'floor' | 'chest' | 'end' | 'toast' | 'refuse' // refuse: text is 'full', 'version' or 'started'
+  kind: 'floor' | 'chest' | 'end' | 'toast' | 'refuse' | 'freed' // refuse: text is 'full', 'version' or 'started'
   floor?: number
-  level?: number // floor: the deep floors' level, when the host goes deeper
+  level?: number // floor: the deep floors' level, when the host goes deeper; freed: the Pokémon's level
+  dex?: number // freed: the caged Pokémon, which joins each player's own island
   big?: boolean
   win?: boolean
   text?: string

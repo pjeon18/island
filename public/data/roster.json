@@ -923,6 +923,17 @@
    "line": 147,
    "islands": []
   },
+  "151": {
+   "name": "Mew",
+   "types": [
+    "psychic"
+   ],
+   "evolvesTo": [],
+   "stage": 1,
+   "line": 151,
+   "islands": [],
+   "rarity": "mythical"
+  },
   "152": {
    "name": "Chikorita",
    "types": [
@@ -1631,6 +1642,18 @@
    "line": 246,
    "islands": []
   },
+  "251": {
+   "name": "Celebi",
+   "types": [
+    "psychic",
+    "grass"
+   ],
+   "evolvesTo": [],
+   "stage": 1,
+   "line": 251,
+   "islands": [],
+   "rarity": "mythical"
+  },
   "252": {
    "name": "Treecko",
    "types": [
@@ -2149,6 +2172,18 @@
     "frost"
    ]
   },
+  "385": {
+   "name": "Jirachi",
+   "types": [
+    "steel",
+    "psychic"
+   ],
+   "evolvesTo": [],
+   "stage": 1,
+   "line": 385,
+   "islands": [],
+   "rarity": "mythical"
+  },
   "387": {
    "name": "Turtwig",
    "types": [
@@ -2550,6 +2585,29 @@
    "islands": [
     "frost"
    ]
+  },
+  "492": {
+   "name": "Shaymin",
+   "types": [
+    "grass"
+   ],
+   "evolvesTo": [],
+   "stage": 1,
+   "line": 492,
+   "islands": [],
+   "rarity": "mythical"
+  },
+  "494": {
+   "name": "Victini",
+   "types": [
+    "psychic",
+    "fire"
+   ],
+   "evolvesTo": [],
+   "stage": 1,
+   "line": 494,
+   "islands": [],
+   "rarity": "mythical"
   },
   "495": {
    "name": "Snivy",
@@ -3154,6 +3212,18 @@
    ],
    "rarity": "rare"
   },
+  "648": {
+   "name": "Meloetta",
+   "types": [
+    "normal",
+    "psychic"
+   ],
+   "evolvesTo": [],
+   "stage": 1,
+   "line": 648,
+   "islands": [],
+   "rarity": "mythical"
+  },
   "650": {
    "name": "Chespin",
    "types": [
@@ -3508,6 +3578,30 @@
    "islands": [
     "frost"
    ]
+  },
+  "719": {
+   "name": "Diancie",
+   "types": [
+    "rock",
+    "fairy"
+   ],
+   "evolvesTo": [],
+   "stage": 1,
+   "line": 719,
+   "islands": [],
+   "rarity": "mythical"
+  },
+  "720": {
+   "name": "Hoopa",
+   "types": [
+    "psychic",
+    "ghost"
+   ],
+   "evolvesTo": [],
+   "stage": 1,
+   "line": 720,
+   "islands": [],
+   "rarity": "mythical"
   },
   "722": {
    "name": "Rowlet",

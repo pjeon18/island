@@ -141,7 +141,7 @@ export const GUIDE: Tip[] = [
   {
     id: 'arrange',
     title: 'Arranging the island',
-    text: 'You can move your decorations. Open Island, then Decor, and press Arrange the island.',
+    text: 'You can move your decorations. Double-click one on the island, or open Island, then Decor, and press Arrange the island.',
     ready: (g) => g.save.decor.owned.length > 0,
   },
   {

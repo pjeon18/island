@@ -9,10 +9,18 @@ import { Pix, RGB, bayer, hex } from './pixel'
 // (2026-11-12, Paul: the ruins sat on the island's rim and hung over the beach; 2026-11-18: the
 // side buildings crowded the lawn. The hut is no longer drawn: it lives in Goals only. The
 // lighthouse stands on a rock in the sea and the pier stays at the shore.)
-/** Landmarks drawn on the island; the hut is a Goals entry with no art (2026-11-18). */
+/**
+ * Landmarks drawn on the island. The hut's ruin is not drawn (2026-11-18), but once rebuilt it stands
+ * on the lawn west of the tree (Paul, 2026-11-30: "I fixed the Pokémon Center hut but I don't even
+ * see where it is"). It is the one open patch near the nest where its 30 px fits clear of the tree,
+ * the bench, the habitats and every decoration spot; decorations keep out of it (arrange.ts).
+ */
 export const DRAWN_LANDMARKS = new Set(['lighthouse', 'pier'])
+export const drawnLandmark = (id: string, restored: boolean) => DRAWN_LANDMARKS.has(id) || (id === 'hut' && restored)
+/** Where a landmark stands: the hut where you moved it in arrange mode (2026-11-30), the rest fixed. */
+export const spotOf = (id: string, hutAt?: { x: number; y: number }) => (id === 'hut' && hutAt ? hutAt : LANDMARK_SPOTS[id])
 export const LANDMARK_SPOTS: Record<string, { x: number; y: number }> = {
-  hut: onIsland(81, 66),
+  hut: { x: 140, y: 60 },
   lighthouse: { x: ISLET.x, y: ISLET.y + 1 }, // on its own rock in the sea (2026-11-18)
   pier: { x: 92, y: 147 }, // the cliff's foot on the south shore, west of the dock (2026-11-18)
 }

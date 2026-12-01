@@ -8,7 +8,7 @@ import { click, sfx } from './audio'
 import { GUIDE } from './guide'
 import { INTROS, OLD_INTRO, introKey } from './intros'
 import { CATALOG, SLOTS, decorDef } from './decor'
-import { CUSTOM_MAX, CUSTOM_MIN, DEX_MILESTONES, WEATHER_TYPES, Weather, BALLS, DESTINATIONS, GUIDE_DEX, RESTORE, STONES, TASK_HOURS, berryExp, LogEntry, BOND_FOR_FRIENDSHIP, Ball, DAYCARE_EVERY, DECOR_LOVES, Evolution, UPGRADES, FOODS, GROWTH, Game, HABITATS, HABITAT_HOURS, Habitat, ISLANDS, IslandId, JOBS, JobId, Mon, PARTY_MAX, Role, aStone, expToNext, jobEvery, stoneName } from './game'
+import { CUSTOM_MAX, CUSTOM_MIN, DEX_MILESTONES, EXPEDITIONS, LAMPS, REACH, WEATHER_TYPES, Weather, BALLS, DESTINATIONS, GUIDE_DEX, RESTORE, STONES, TASK_HOURS, berryExp, LogEntry, BOND_FOR_FRIENDSHIP, Ball, DAYCARE_EVERY, DECOR_LOVES, Evolution, UPGRADES, FOODS, GROWTH, Game, HABITATS, HABITAT_HOURS, Habitat, ISLANDS, IslandId, JOBS, JobId, Mon, PARTY_MAX, Role, aStone, expToNext, jobEvery, stoneName } from './game'
 
 const BASE = import.meta.env.BASE_URL
 export const portraitUrl = (dex: number, emo = 'Normal') => `${BASE}sprites/${String(dex).padStart(4, '0')}/${emo}.png`
@@ -61,7 +61,11 @@ const SUBS: Partial<Record<Tab, [string, string][]>> = {
   island: [['habitats', 'Habitats'], ['decor', 'Decor'], ['shop', 'Shop'], ['journal', 'Journal']],
   goals: [['islands', 'Islands'], ['restore', 'Landmarks'], ['milestones', 'Pokédex']],
   more: [['focus', 'Focus'], ['guide', 'Guide'], ['settings', 'Settings'], ['credits', 'Credits']],
+  // Mail keeps what friends sent, and the trades waiting on you (Paul, 2026-11-30)
+  friends: [['friends', 'Friends'], ['mail', 'Mail']],
 }
+/** On the Friend Island the Island button opens its own pages instead (2026-11-30). */
+const FRIEND_SUBS: [string, string][] = [['fdecor', 'Decor'], ['wishes', 'Wishes']]
 /** One plain sentence for what a job does (2026-11-18). */
 function jobLine(id: string, every: number) {
   const m = `every ${every} focused minutes`
@@ -103,6 +107,57 @@ const BACK_ICON = `data:image/svg+xml,${encodeURIComponent(
     <path fill="#f8d060" d="M7 1h1v6h2l-2.5 3L5 7h2z"/>
   </svg>`,
 )}`
+// Mail's bottle, for letters with no Pokémon: the same green glass that lies on the beach
+const BOTTLE_ICON = `data:image/svg+xml,${encodeURIComponent(
+  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 12 6" shape-rendering="crispEdges">
+    <path fill="#3e6e64" d="M1 1h7v4H1zM8 2h2v2H8z"/>
+    <path fill="#8fcfb8" d="M2 2h5v2H2z"/><path fill="#d8f4e8" d="M2 2h1v1H2z"/>
+    <path fill="#f4ecd8" d="M3 2h3v2H3z"/><path fill="#d84848" d="M4 3h1v1H4z"/>
+    <path fill="#6fb8a0" d="M8 2h1v2H8z"/><path fill="#a87838" d="M9 2h1v2H9z"/><path fill="#6a4426" d="M10 2h1v2h-1z"/>
+  </svg>`,
+)}`
+// The Eggs view (2026-11-30): a big egg and a straw nest, as pixel maps in the island's own tones
+const EGG_IMG = (() => {
+  const rows = [3, 7, 9, 11, 11, 13, 13, 13, 13, 13, 13, 13, 11, 9, 5]
+  let out = ''
+  rows.forEach((w, y) => (out += `<rect x="${(13 - w) / 2}" y="${y}" width="${w}" height="1" fill="#7c7468"/>`))
+  rows.forEach((w, y) => {
+    if (y === 0 || y === rows.length - 1) return
+    const x = (13 - w) / 2 + 1
+    out += `<rect x="${x}" y="${y}" width="${w - 2}" height="1" fill="#fbf6e8"/><rect x="${x + w - 4}" y="${y}" width="2" height="1" fill="#e4d9bf"/>`
+  })
+  out += '<rect x="4" y="2" width="2" height="1" fill="#fff"/><rect x="3" y="3" width="1" height="2" fill="#fff"/>'
+  out += '<rect x="7" y="4" width="2" height="2" fill="#7cc46a"/><rect x="3" y="8" width="2" height="2" fill="#7cc46a"/><rect x="8" y="10" width="2" height="1" fill="#7cc46a"/><rect x="7" y="4" width="1" height="1" fill="#5aa04c"/><rect x="3" y="8" width="1" height="1" fill="#5aa04c"/>'
+  return `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 13 15" shape-rendering="crispEdges">${out}</svg>`)}`
+})()
+const nestImgs = new Map<number, string>()
+/** A straw nest with a hollow for each egg. */
+function nestImg(n: number) {
+  const hit = nestImgs.get(n)
+  if (hit) return hit
+  const w = n * 16 + 4
+  const straw = ['#c8964c', '#e0b468', '#a87838']
+  let out = ''
+  const inset = [1, 0, 0, 1, 2, 4, 6]
+  inset.forEach((k, y) => {
+    // upright strands in three tones, like the nest on the island; a pale lip and a dark foot
+    for (let x = k; x < w - k; x++) out += `<rect x="${x}" y="${y}" width="1" height="1" fill="${y === 6 ? '#8a6030' : y === 0 ? '#e8c47c' : straw[(x * 7 + (x >> 2)) % 3]}"/>`
+  })
+  for (let i = 0; i < n; i++) out += `<rect x="${2 + i * 16 + 3}" y="1" width="10" height="2" fill="#7a5226"/><rect x="${2 + i * 16 + 4}" y="3" width="8" height="1" fill="#8a6030"/>`
+  const u = `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} 7" shape-rendering="crispEdges">${out}</svg>`)}`
+  nestImgs.set(n, u)
+  return u
+}
+// The sound tile (Paul, 2026-11-30: "a simple sound button on the main screen" that steps
+// through muted, low and loud): a speaker, with a red cross, one wave or two
+const SPEAKER = '<path fill="#e8eef8" d="M2 5h3l3-3h1v11H8l-3-3H2z"/>'
+const SOUND_ICONS = {
+  muted: `${SPEAKER}<path fill="#f08080" d="M10 5h1v1h-1zM14 5h1v1h-1zM11 6h1v1h-1zM13 6h1v1h-1zM12 7h1v1h-1zM11 8h1v1h-1zM13 8h1v1h-1zM10 9h1v1h-1zM14 9h1v1h-1z"/>`,
+  low: `${SPEAKER}<path fill="#f8d060" d="M10 5h1v1h-1zM11 6h1v3h-1zM10 9h1v1h-1z"/>`,
+  loud: `${SPEAKER}<path fill="#f8d060" d="M10 5h1v1h-1zM11 6h1v3h-1zM10 9h1v1h-1zM12 3h1v1h-1zM13 4h1v7h-1zM12 11h1v1h-1z"/>`,
+} as const
+export type SoundLevel = keyof typeof SOUND_ICONS
+const SOUND_LABEL: Record<SoundLevel, string> = { muted: 'Sound off', low: 'Sound low', loud: 'Sound loud' }
 // Weather icons, 15x15, shown in the top row while the weather is anything but clear (Paul,
 // 2026-11-19: the fog read as a faded screen with nothing saying what it was)
 const svgIcon = (body: string) =>
@@ -186,6 +241,11 @@ export interface Dialog {
   task?: boolean
   /** A label to find this line again (the check-in is 'checkin'). */
   tag?: string
+  /**
+   * A question raised by a tap (set by `ask`): 'menu' for one raised in a menu or a Pokémon's card,
+   * which closes with them, 'island' for one raised on the island.
+   */
+  ask?: 'menu' | 'island'
 }
 
 export interface HudHandlers {
@@ -202,8 +262,23 @@ export interface HudHandlers {
   buyDecor: (id: string) => void
   placeDecor: (id: string) => void
   moveDecor: (id: string) => void
+  /** A lamp's reach (REACH): buys it first if needed. */
+  setReach: (id: string, level: number) => void
   /** Arrange mode: drag decorations around the island. */
   arrange: () => void
+  /** The Friend Island (2026-11-30): this page is it, it is open, going there and back, its decorations. */
+  friendMode?: boolean
+  friendUnlocked?: () => boolean
+  flyFriend?: () => void
+  flyHome?: () => void
+  friendDecor?: (action: 'buy' | 'place' | 'move' | 'store', id: string) => void
+  friendCatalog?: () => { id: string; name: string; price: number; blurb: string; wish?: string }[]
+  /** The Friend Island's room, while you are up there: its code, whose it is, and who else is here. */
+  friendRoom?: () => { code: string; host: boolean; hostName: string; members: string[] } | null
+  inviteFriendIsland?: (friendId: string, name: string) => void
+  joinFriendIsland?: (code: string) => void
+  /** Each wish: the mythical, the goal, how far along, and whether it came true or the mythical lives here. */
+  wishes?: () => { dex: number; name: string; goal: string; have: number; need: number; unit: string; granted: boolean; decor?: string; caught: boolean; seen: boolean }[]
   /** An island arrow: -1 for the previous island, 1 for the next. */
   islandArrow?: (dir: number) => void
   storeDecor: (id: string) => void
@@ -221,6 +296,8 @@ export interface HudHandlers {
   toggleMusic: () => void
   toggleAlarm: () => void
   setVolume: (v: number) => void
+  /** The sound tile: muted, low or loud. */
+  setSoundLevel: (level: SoundLevel) => void
   visit: (id: string) => void
   /** Host a co-op dungeon and invite this friend into it. */
   inviteDungeon?: (id: string) => void
@@ -229,6 +306,7 @@ export interface HudHandlers {
   trades?: () => Trade[]
   tradeOffer?: (friendId: string, monId: string) => void
   tradeAccept?: (tradeId: number, monId: string) => void
+  tradeConfirm?: (tradeId: number) => void
   tradeDecline?: (tradeId: number) => void
   sailorTrade?: (monId: string) => void
   sail: (to: IslandId) => void
@@ -311,8 +389,9 @@ export class Hud {
       <div class="hud-focus"></div>
       <button class="hud-party" aria-label="Your Pokémon"></button>
       <button class="hud-weather" hidden><img class="ico" alt="" /></button>
-      <nav class="hud-strip" aria-label="Menu">${TABS.map(([id, label, src]) => `<button class="strip-tab" data-open-tab="${id}" aria-label="${label}" title="${label}">${tabIcon(src)}</button>`).join('')}</nav>
+      <nav class="hud-strip" aria-label="Menu">${TABS.map(([id, label, src]) => `<button class="strip-tab" data-open-tab="${id}" aria-label="${label}" data-label="${label}">${tabIcon(src)}</button>`).join('')}</nav>
       ${this.h.popOut || this.h.closeSmall ? `<button class="hud-pop" data-popout aria-label="Pop out to a small window" title="Pop out">${tabIcon(POP_ICON)}</button>` : ''}
+      <button class="hud-sound${this.h.popOut || this.h.closeSmall ? ' beside-pop' : ''}" data-sound><img class="ico" alt="" /></button>
       <div class="hud-toast" aria-live="polite"></div>
       <div class="hud-dialog" hidden>
         <div class="hud-portrait-frame"><img class="hud-portrait" alt="" /></div>
@@ -345,6 +424,13 @@ export class Hud {
       if ((e.target as HTMLElement).closest('button')) click()
     }, true)
     this.party.addEventListener('click', () => this.openSheet('mons'))
+    this.el.querySelector('.hud-sound')!.addEventListener('click', (e) => {
+      e.stopPropagation()
+      const next: Record<SoundLevel, SoundLevel> = { muted: 'low', low: 'loud', loud: 'muted' }
+      this.h.setSoundLevel(next[this.soundLevel])
+      this.syncSound()
+    })
+    this.syncSound()
     this.el.querySelector('.hud-weather')!.addEventListener('click', (e) => {
       e.stopPropagation()
       const g = this.game
@@ -377,6 +463,32 @@ export class Hud {
       e.stopPropagation()
       return this.small ? this.h.closeSmall?.() : this.h.popOut?.()
     })
+    // a long press shows the name instead of opening the menu (Paul, 2026-11-30: names on the strip)
+    let pressTimer = 0
+    let pressShown: HTMLElement | null = null
+    const strip = this.el.querySelector<HTMLElement>('.hud-strip')!
+    strip.addEventListener('pointerdown', (e) => {
+      if (e.pointerType === 'mouse') return
+      const b = (e.target as HTMLElement).closest<HTMLElement>('.strip-tab')
+      if (!b) return
+      window.clearTimeout(pressTimer)
+      pressTimer = window.setTimeout(() => {
+        pressShown = b
+        b.classList.add('show-label')
+        window.setTimeout(() => b.classList.remove('show-label'), 1400)
+      }, 420)
+    })
+    for (const ev of ['pointerup', 'pointerleave', 'pointercancel']) strip.addEventListener(ev, () => window.clearTimeout(pressTimer))
+    strip.addEventListener(
+      'click',
+      (e) => {
+        if (!pressShown) return
+        pressShown = null
+        e.stopImmediatePropagation()
+        e.preventDefault()
+      },
+      true,
+    )
     this.el.querySelector('.hud-strip')!.addEventListener('click', (e) => {
       const b = (e.target as HTMLElement).closest<HTMLElement>('[data-open-tab]')
       if (!b) return
@@ -423,6 +535,20 @@ export class Hud {
   // bigger menus. Its box is the canvas size divided by that scale.
   private lastWeather: Weather = 'clear'
   /** The weather tile sits just left of the party, top-aligned with it, whatever its width. */
+  /** Muted, low (under 75%) or loud, from the settings. */
+  get soundLevel(): SoundLevel {
+    const st = this.game.save.settings
+    return st.muted ? 'muted' : (st.volume ?? 1) < 0.75 ? 'low' : 'loud'
+  }
+  /** The sound tile shows the level it is at. */
+  syncSound() {
+    const b = this.el.querySelector<HTMLButtonElement>('.hud-sound')
+    if (!b) return
+    const lv = this.soundLevel
+    b.querySelector<HTMLImageElement>('img')!.src = svgIcon(SOUND_ICONS[lv])
+    b.setAttribute('aria-label', `${SOUND_LABEL[lv]}. Change the sound.`)
+    b.title = SOUND_LABEL[lv]
+  }
   private placeWeather() {
     const b = this.el.querySelector<HTMLElement>('.hud-weather')
     if (!b || b.hidden) return
@@ -476,6 +602,14 @@ export class Hud {
       this.journalFresh = !open && last > g.save.logSeen
       this.el.querySelector('[data-open-tab="island"]')?.classList.toggle('fresh', this.journalFresh)
       this.sheet.querySelector('[data-sub="journal"]')?.classList.toggle('fresh', this.journalFresh)
+    }
+    // a gold dot on Friends and on Mail while a letter is unread or a trade waits on you; never a count
+    const waits = (this.h.trades?.() ?? []).some((t) => t.todo === 'answer' || t.todo === 'decide')
+    const mailFresh = (g.unreadMail && !this.mailOpen) || waits
+    if (mailFresh !== this.mailFresh) {
+      this.mailFresh = mailFresh
+      this.el.querySelector('[data-open-tab="friends"]')?.classList.toggle('fresh', mailFresh)
+      this.sheet.querySelector('[data-sub="mail"]')?.classList.toggle('fresh', mailFresh)
     }
     const s = g.save.session
     const breakLeft = !s && g.save.breakUntil ? (g.save.breakUntil - g.now()) / 1000 : 0
@@ -622,6 +756,43 @@ export class Hud {
     this.dialogEl.classList.toggle('task', !!d.task)
     if (!d.actions?.length && !d.wait) this.autoTimer = window.setTimeout(() => this.current === d && this.dismiss(), d.auto ?? 4200)
   }
+  /**
+   * A question you raised with a tap (Paul, 2026-11-30): a new one replaces the one showing instead
+   * of waiting behind it, a passing line steps aside for it, and a menu's question closes with the
+   * menu or the card it came from. Lines that need an answer first (the check-in, a visitor, the
+   * tour) still go first.
+   */
+  ask(d: Dialog, from: 'menu' | 'island' = 'menu') {
+    d.ask = from
+    this.queue = this.queue.filter((x) => !x.ask)
+    this.queue.unshift(d)
+    const c = this.current
+    if (!c) return this.next()
+    if (c.ask) {
+      // swap in place, so a queued line never slips in between the two questions
+      window.clearTimeout(this.autoTimer)
+      const done = c.onDone
+      this.current = null
+      this.next()
+      return done?.()
+    }
+    if (c.actions?.length || c.task) return // a line that needs an answer, or a tour step, goes first
+    window.clearTimeout(this.autoTimer)
+    this.current = null
+    if (c.wait) {
+      // a tip waiting for a click steps aside and comes back after the question, still unread
+      this.queue.splice(1, 0, c)
+      return this.next()
+    }
+    this.next()
+    c.onDone?.()
+  }
+  /** Close the questions you raised: all of them, or only the menu's. */
+  dropAsks(only?: 'menu') {
+    const hit = (x: Dialog) => !!x.ask && (!only || x.ask === only)
+    this.queue = this.queue.filter((x) => !hit(x))
+    if (this.current && hit(this.current)) this.dismiss()
+  }
   clearQueue(filter: (d: Dialog) => boolean) {
     this.queue = this.queue.filter((d) => !filter(d))
   }
@@ -661,11 +832,13 @@ export class Hud {
   private summaryKey = ''
   /** The card you get from tapping one of your Pokémon: how it is doing, at a glance. */
   showSummary(id: string) {
+    if (this.summaryId !== id) this.dropAsks('menu') // another Pokémon: the last one's question closes
     this.summaryId = id
     this.summaryKey = ''
     this.renderSummary()
   }
   hideSummary() {
+    if (this.summaryId) this.dropAsks('menu')
     this.summaryId = null
     this.el.querySelector<HTMLElement>('.hud-summary')!.hidden = true
   }
@@ -674,35 +847,21 @@ export class Hud {
     const g = this.game
     const m = this.summaryId ? g.mon(this.summaryId) : undefined
     if (!m) return this.hideSummary()
-    const key = `${m.id}:${m.dex}:${m.level}:${m.exp}:${m.focusedMin}:${g.roleOf(m.id)}:${m.heldItem}:${g.inSession}:${g.save.berries}`
+    const key = `${m.id}:${m.dex}:${m.level}:${m.exp}:${m.focusedMin}:${g.roleOf(m.id)}:${m.heldItem}:${m.noEvolve}:${g.inSession}:${g.save.berries}:${this.stonePick}:${!!g.save.expedition}:${g.save.party.length}`
     if (key === this.summaryKey && !el.hidden) return
     this.summaryKey = key
-    const sp = g.species(m.dex)
-    const types = (sp?.types ?? ['normal']).map((t) => `<span class="type t-${t}">${t.toUpperCase()}</span>`).join('')
-    const role = g.roleOf(m.id)
-    const roleText = role === 'party' ? 'In your party' : role === 'box' ? 'Resting in the box' : role === 'daycare' ? 'At the Day Care' : role === 'expedition' ? 'Away on a trip' : JOBS.find((j) => `job:${j.id}` === role)!.name
-    const need = expToNext(m.level)
-    el.innerHTML = `
-      <div class="sum-head"><img class="sum-face" src="${portraitUrl(m.dex, 'Happy')}" alt="" onerror="this.src='${portraitUrl(m.dex)}'" />
-        <div class="sum-id"><p>${esc(g.name(m))} <span class="hint">Lv${m.level}</span>${m.shiny ? ' <span class="shiny-mark">Shiny</span>' : ''}</p><p class="sum-types">${types}</p></div>
-        <button class="close-x" data-s="close" aria-label="Close"></button></div>
-      <p class="sum-line"><span class="hint">EXP</span><span class="thin wide"><i style="width:${Math.round((m.exp / need) * 100)}%"></i></span><span class="hint">${need - m.exp} to Lv${m.level + 1}</span></p>
-      <p class="sum-line hint">${roleText}. ${fmtMinutes(m.focusedMin)} together.</p>
-      ${m.heldItem ? `<p class="sum-line hint">${icon(m.heldItem, 'ico-s')}Holding ${aStone(m.heldItem)}.</p>` : ''}
-      <div class="row-actions"><button class="px-btn small primary" data-s="pet">Pet</button><button class="px-btn small" data-s="feed" ${g.inSession || g.save.berries <= 0 ? 'disabled' : ''}>${icon('oran-berry', 'ico-s')}Feed</button><button class="px-btn small" data-s="more">Jobs and trips</button></div>`
+    // the same card as in the menu (Paul, 2026-11-30), with Pet, since this one came from a tap
+    el.innerHTML = this.monCard(m, 'data-s="close"', true)
     el.onclick = (e) => {
       const a = (e.target as HTMLElement).closest<HTMLElement>('[data-s]')?.dataset.s
-      if (!a || !this.summaryId) return
+      if (!this.summaryId) return
       if (a === 'close') return this.hideSummary()
       if (a === 'pet') return this.h.pet(this.summaryId)
-      if (a === 'feed') return this.h.feed(this.summaryId)
-      if (a === 'more') {
-        const r = this.game.roleOf(this.summaryId)
-        this.sub.mons = r === 'party' ? 'party' : r === 'box' ? 'box' : 'helpers'
-        this.openMon = this.summaryId
-        this.hideSummary()
-        this.openSheet('mons')
-      }
+      // everything else works as it does in the menu
+      void this.onSheetClick(e).then(() => {
+        this.summaryKey = ''
+        if (this.summaryId) this.renderSummary()
+      })
     }
     el.hidden = false
   }
@@ -812,6 +971,7 @@ export class Hud {
     this.el.querySelector<HTMLElement>('.hud-cheats')!.hidden = true
     if (tab !== 'mons' || !this.openMon) this.hideSummary()
     const was = this.journalOpen
+    if (tab !== this.tab) this.dropAsks('menu')
     this.tab = tab
     this.note = ''
     this.sheet.hidden = false
@@ -845,6 +1005,8 @@ export class Hud {
     return false
   }
   closeSheet() {
+    this.dropAsks('menu')
+    this.mailNew.clear()
     if (!this.sheet.hidden) sfx('close')
     this.sheet.hidden = true
     this.markStrip()
@@ -860,6 +1022,12 @@ export class Hud {
 
   private sub: Partial<Record<Tab, string>> = {}
   private journalFresh = false
+  private mailFresh = false
+  /** Letters that were unread when Mail opened: they stay marked new until it closes. */
+  private mailNew = new Set<number>()
+  private get mailOpen() {
+    return !this.sheet.hidden && this.tab === 'friends' && this.subOf('friends') === 'mail'
+  }
   private get journalOpen() {
     return !this.sheet.hidden && this.tab === 'island' && this.subOf('island') === 'journal'
   }
@@ -871,15 +1039,20 @@ export class Hud {
     this.game.persist()
   }
   private lastView = ''
+  private subsFor(tab: Tab) {
+    return this.h.friendMode && tab === 'island' ? FRIEND_SUBS : SUBS[tab]
+  }
   private subOf(tab: Tab) {
-    return this.sub[tab] ?? SUBS[tab]?.[0][0] ?? ''
+    const subs = this.subsFor(tab)
+    const cur = this.sub[tab]
+    return (cur && subs?.some(([id]) => id === cur) ? cur : subs?.[0][0]) ?? ''
   }
   /** A panel laid over the bottom of the open menu (the Box's picked Pokémon); set while a view renders. */
   private overlay = ''
   private renderSheet() {
     this.overlay = ''
-    const title = TABS.find(([id]) => id === this.tab)![1]
-    const subs = SUBS[this.tab]
+    const title = this.h.friendMode && this.tab === 'island' ? 'Friend Island' : TABS.find(([id]) => id === this.tab)![1]
+    const subs = this.subsFor(this.tab)
     const cur = this.subOf(this.tab)
     const count = (id: string) => {
       const s = this.game.save
@@ -887,7 +1060,7 @@ export class Hud {
       const n = id === 'box' ? s.mons.filter((m) => this.game.roleOf(m.id) === 'box').length : id === 'eggs' ? s.eggs.length : id === 'helpers' ? this.game.helpers.length + (s.expedition ? 1 : 0) : 0
       return n ? ` ${n}` : ''
     }
-    const bar = subs ? `<div class="segs subtabs">${subs.map(([id, label]) => `<button class="seg${id === cur ? ' on' : ''}${id === 'journal' && this.journalFresh ? ' fresh' : ''}" data-sub="${id}">${label}${count(id)}</button>`).join('')}</div>` : ''
+    const bar = subs ? `<div class="segs subtabs">${subs.map(([id, label]) => `<button class="seg${id === cur ? ' on' : ''}${(id === 'journal' && this.journalFresh) || (id === 'mail' && this.mailFresh) ? ' fresh' : ''}" data-sub="${id}">${label}${count(id)}</button>`).join('')}</div>` : ''
     const body =
       this.tab === 'mons'
         ? this.monsTab()
@@ -935,18 +1108,33 @@ export class Hud {
     if (view === 'party') return locked + g.party.map((m) => this.monRow(m)).join('') + `<p class="hint">Party ${g.party.length} of ${PARTY_MAX}. Tap one for its choices.</p>`
     if (view === 'helpers') return locked + this.helpersView()
     if (view === 'box') {
+      // a sort switch (Paul, 2026-11-30): newest first, highest level first, or by Pokédex number
+      const sort = s.settings.boxSort ?? 'new'
       const box = s.mons.filter((m) => g.roleOf(m.id) === 'box')
       if (!box.length) return `<p class="hint">The box is empty.</p>`
+      if (sort === 'new') box.reverse()
+      else if (sort === 'level') box.sort((a, b) => b.level - a.level || a.dex - b.dex)
+      else box.sort((a, b) => a.dex - b.dex || b.level - a.level)
+      const sorter = `<div class="segs box-sort" role="group" aria-label="Sort the Box">${([['new', 'Newest'], ['level', 'Level'], ['dex', 'Pokédex']] as const).map(([k, l]) => `<button class="seg${sort === k ? ' on' : ''}" data-boxsort="${k}">${l}</button>`).join('')}</div>`
       const picked = box.find((m) => m.id === this.openMon)
       const grid = box.map((m) => `<button class="box-cell${m.id === this.openMon ? ' on' : ''}" data-open="${m.id}" title="${esc(g.name(m))}"><img src="${portraitUrl(m.dex)}" alt=""${m.shiny ? ' class="shiny-img"' : ''} /><span>Lv${m.level}${m.shiny ? '*' : ''}</span></button>`).join('')
       // the picked one's choices come up over the bottom of the Box, not far below the grid (2026-11-17)
-      if (picked) this.overlay = `<div class="sheet-overlay"><button class="close-x" data-open="${picked.id}" aria-label="Close"></button>${this.monRow(picked)}</div>`
-      return locked + `<div class="box-grid">${grid}</div>` + (picked ? '<div class="overlay-room"></div>' : `<p class="hint">Tap one for its choices.</p>`)
+      if (picked) this.overlay = `<div class="sheet-overlay">${this.monCard(picked, `data-open="${picked.id}"`)}</div>`
+      return locked + sorter + `<div class="box-grid">${grid}</div>` + (picked ? '<div class="overlay-room"></div>' : `<p class="hint">Tap one for its choices.</p>`)
     }
-    if (view === 'eggs')
-      return s.eggs.length
-        ? s.eggs.map((e, i) => `<div class="decor-row"><span class="shop-ico">${icon('lucky-egg')}</span><div class="mon-main"><p>Egg</p><span class="bar"><i style="width:${Math.round((e.progress / e.need) * 100)}%"></i></span><p class="hint">${i < g.eggMax ? `${Math.floor(e.progress)} of ${e.need} min` : 'Waiting for room'}</p></div></div>`).join('') + `<p class="hint">${s.eggs.length} of ${g.eggMax} in the nest. They warm while you focus.</p>`
-        : `<p class="hint">No eggs. They come from the Day Care, finds, streaks and trips.</p>`
+    if (view === 'eggs') {
+      // show, don't tell (Paul, 2026-11-30): the eggs stand side by side in the nest, each with its
+      // meter under it, instead of a list of rows
+      const n = g.eggMax
+      const spots = Array.from({ length: n }, (_, i) => s.eggs[i])
+      const extra = s.eggs.length - n
+      return `<div class="nest-view" style="--n:${n}">
+          <div class="nest-eggs">${spots.map((e) => `<div class="nest-spot">${e ? `<img class="nest-egg${e.progress / e.need >= 0.85 ? ' near' : ''}" src="${EGG_IMG}" alt="An egg" />` : ''}</div>`).join('')}</div>
+          <img class="nest-bowl" src="${nestImg(n)}" alt="" />
+          <div class="nest-meters">${spots.map((e) => (e ? `<div class="nest-meter"><span class="bar"><i style="width:${Math.round((e.progress / e.need) * 100)}%"></i></span><span class="hint"><span>${Math.max(0, Math.ceil(e.need - e.progress))}</span> <span>min</span></span></div>` : '<div class="nest-meter"><span class="hint">Empty</span></div>')).join('')}</div>
+        </div>
+        <p class="hint nest-line">${s.eggs.length ? 'Each egg hatches after the focused minutes under it.' : 'No eggs yet. They come from the Day Care, finds, streaks and trips.'}${extra > 0 ? ` ${extra === 1 ? 'One more egg waits' : `${extra} more eggs wait`} for room.` : ''}</p>`
+    }
     return ''
   }
 
@@ -974,9 +1162,10 @@ export class Hud {
     const g = this.game
     const s = g.save
     const here = s.island
-    const cap = (t: string) => t[0].toUpperCase() + t.slice(1)
-    const types = (ts: string[]) => ts.map(cap).join(' or ')
-    type Task = { id: string; name: string; what: string; who: Mon[]; status: string; lockedBy?: string; extra?: string }
+    // the type a job needs is a badge, not a sentence, and each task says what it does in one short
+    // sentence (Paul, 2026-11-30: "the descriptions are too long")
+    const badges = (ts: string[]) => ts.map((t) => `<span class="type t-${t}">${t.toUpperCase()}</span>`).join(' ')
+    type Task = { id: string; name: string; what: string; who: Mon[]; status: string; lockedBy?: string; extra?: string; role?: Role; room: boolean; types?: string[] }
     const job = (id: JobId) => JOBS.find((j) => j.id === id)!
     const onJob = (id: JobId) => (s.jobs[id] ? [g.mon(s.jobs[id]!)].filter((m): m is Mon => !!m) : [])
     const ex = s.expedition
@@ -990,45 +1179,78 @@ export class Hud {
         hoursLock(id) ??
         (j.needsDecor && !Object.values(s.decor.slots).includes(j.needsDecor) ? 'Needs a Campfire' : undefined) ??
         (j.needsLandmark && !g.restored(j.needsLandmark) ? 'After the lighthouse' : undefined)
-      return { id, name: j.name, what: `${what} It takes a ${types(j.types)} type.`, who, status: who[0] ? g.name(who[0]) : 'Empty', lockedBy }
+      return { id, name: j.name, what, who, status: who[0] ? g.name(who[0]) : 'Empty', lockedBy, role: `job:${id}`, room: !who.length, types: j.types }
     }
+    const every = (id: JobId) => job(id).every
     const tasks: Task[] = [
-      jobTask('bush', `It grows an extra Oran Berry about every ${job('bush').every} focused minutes.`),
+      jobTask('bush', `It grows an Oran Berry every ${every('bush')} focused minutes.`),
       {
         id: 'trips',
         name: 'Trips',
-        what: 'One Pokémon goes away and comes back with shells and finds. Longer trips bring more.',
+        what: 'It comes back with shells and finds.',
         who: traveller ? [traveller] : [],
         status: s.homecoming ? 'Back' : ex && traveller ? `${ex.progress} of ${ex.need} min` : 'Nobody away',
         lockedBy: hoursLock('trips'),
+        room: !ex && !s.homecoming,
       },
       {
         id: 'daycare',
         name: 'Day Care',
-        what: `Two Pokémon here lay an egg every ${DAYCARE_EVERY} focused minutes.`,
+        what: `Two here lay an egg every ${DAYCARE_EVERY} focused minutes.`,
         who: dc,
         status: `${dc.length} of ${s.daycare.ids.length}`,
         lockedBy: hoursLock('daycare'),
+        role: 'daycare',
+        room: s.daycare.ids.includes(null),
       },
-      jobTask('dig', `It digs up an extra find about every ${job('dig').every} focused minutes.`),
-      jobTask('lookout', `It spots an extra visitor about every ${job('lookout').every} focused minutes.`),
-      jobTask('campfire', `It makes 3 shells about every ${job('campfire').every} focused minutes.`),
-      jobTask('garden', `It grows food for the dish about every ${job('garden').every} focused minutes.`),
-      { ...jobTask('fortune', 'It shows who is likely to come next.'), extra: onJob('fortune').length ? `<span class="fortune">${g.likelyVisitors(3).map((d) => `<img class="silhouette" src="${portraitUrl(d)}" alt="" />`).join('')}</span>` : '' },
-      jobTask('generator', 'It keeps the lighthouse lit, which brings night visitors by day.'),
-      ...(here === 'ember' ? [{ ...jobTask('forge', 'It turns your most common stone into the one you choose.'), extra: onJob('forge').length ? `<button class="px-btn small" data-forge="1">${s.forgeTarget ? stoneName(s.forgeTarget) : 'Choose a stone'}</button>` : '' }] : []),
+      jobTask('dig', `It digs up a find every ${every('dig')} focused minutes.`),
+      jobTask('lookout', `It spots a visitor every ${every('lookout')} focused minutes.`),
+      jobTask('campfire', `It makes 3 shells every ${every('campfire')} focused minutes.`),
+      jobTask('garden', `It grows food every ${every('garden')} focused minutes.`),
+      { ...jobTask('fortune', 'It shows who comes next.'), extra: onJob('fortune').length ? `<span class="fortune">${g.likelyVisitors(3).map((d) => `<img class="silhouette" src="${portraitUrl(d)}" alt="" />`).join('')}</span>` : '' },
+      jobTask('generator', 'It keeps the lighthouse lit.'),
+      ...(here === 'ember' ? [{ ...jobTask('forge', 'It turns a common stone into the one you choose.'), extra: onJob('forge').length ? `<button class="px-btn small" data-forge="1">${s.forgeTarget ? stoneName(s.forgeTarget) : 'Choose a stone'}</button>` : '' }] : []),
     ]
     return tasks
       .map((t) => {
         if (t.lockedBy)
           return `<div class="task-row locked"><span class="task-lock">${LOCK_SVG}</span><span class="task-name">${t.name}</span><span class="hint task-status">${t.lockedBy}</span></div>`
         const open = this.openTasks.has(t.id)
-        const head = `<button class="task-row" data-task="${t.id}" aria-expanded="${open}"><i class="task-arrow${open ? ' open' : ''}"></i><span class="task-name">${t.name}</span><span class="hint task-status">${t.status}</span></button>`
+        // who is on it, as faces, with an empty circle for each free place (Paul, 2026-11-30)
+        const cap = t.id === 'daycare' ? s.daycare.ids.length : 1
+        const faces = `${t.who.map((m) => `<img class="task-face" src="${portraitUrl(m.dex)}" alt="${esc(g.name(m))}" title="${esc(g.name(m))}" />`).join('')}${'<i class="task-free" aria-hidden="true"></i>'.repeat(Math.max(0, cap - t.who.length))}`
+        const note = t.id === 'trips' && t.who.length ? `<span class="hint">${t.status}</span>` : ''
+        const head = `<button class="task-row" data-task="${t.id}" aria-expanded="${open}" aria-label="${t.name}, ${t.who.length ? t.who.map((m) => g.name(m)).join(' and ') : 'nobody yet'}"><i class="task-arrow${open ? ' open' : ''}"></i><span class="task-name">${t.name}</span><span class="task-status">${note}${faces}</span></button>`
         if (!open) return head
-        const who = t.who.length ? t.who.map((m) => this.monRow(m)).join('') : '<p class="hint">Nobody yet. Pick one in Box or Party.</p>'
-        return `${head}<div class="task-body"><p class="hint">${t.what}</p>${t.extra ?? ''}${who}</div>`
+        const who = t.who.map((m) => this.monRow(m)).join('')
+        return `${head}<div class="task-body"><p class="hint">${t.what}${t.types ? ` ${badges(t.types)}` : ''}</p>${t.extra ?? ''}${who}${t.room && !g.inSession ? this.helperPick(t.id, t.role) : ''}</div>`
       })
       .join('')
+  }
+  /** Who could go: a row of faces under an open task (Paul, 2026-11-30: send Pokémon from Helpers). */
+  private tripPick: string | null = null
+  private helperPick(task: string, role?: Role) {
+    const g = this.game
+    const s = g.save
+    const can = s.mons
+      .filter((m) => {
+        const r = g.roleOf(m.id)
+        if (g.isPartner(m.id) || (r !== 'party' && r !== 'box')) return false
+        if (r === 'party' && s.party.length <= 1) return false
+        if (role?.startsWith('job:')) return g.canDoJob(m, role.slice(4) as JobId)
+        return true
+      })
+      .sort((a, b) => b.level - a.level)
+      .slice(0, 18)
+    if (!can.length) return `<p class="hint">Nobody here can do this yet.</p>`
+    const faces = can.map((m) => `<button class="pick-face${this.tripPick === m.id && task === 'trips' ? ' on' : ''}" data-hpick="${task}|${m.id}" title="${g.name(m)} Lv${m.level}" aria-label="${g.name(m)}, level ${m.level}"><img src="${portraitUrl(m.dex)}" alt="" /><i>${m.level}</i></button>`).join('')
+    let trips = ''
+    const tm = task === 'trips' && this.tripPick ? g.mon(this.tripPick) : undefined
+    if (tm) {
+      const far = [...DESTINATIONS].reverse().find((d) => tm.level >= d.level)
+      trips = `<div class="row-actions"><button class="px-btn small" data-trip="${tm.id}|0">Shore</button><button class="px-btn small" data-trip="${tm.id}|1">Far shore</button>${far ? `<button class="px-btn small" data-trip="${tm.id}|${far.id}">${far.name}</button>` : ''}</div>`
+    }
+    return `<p class="hint pick-title">${task === 'trips' ? (tm ? `Where does ${g.name(tm)} go?` : 'Who goes?') : 'Who helps?'}</p><div class="pick-faces">${faces}</div>${trips}`
   }
   /** How a species evolves, for its Pokédex entry; with one of yours, its friendship bond too. */
   private evoText(dex: number, m?: Mon) {
@@ -1050,77 +1272,116 @@ export class Hud {
     const bond = fr.length && own ? ` ${icon('soothe-bell', 'ico-s')}Bond ${fmtMinutes(Math.min(m.focusedMin, BOND_FOR_FRIENDSHIP))} of ${fmtMinutes(BOND_FOR_FRIENDSHIP)}.` : ''
     return `Evolves ${list([...lv, ...st, ...fr, ...tr])}.${bond}`
   }
-  private monRow(m: Mon) {
+  private confirm(m: Mon, text: string, yes: () => void) {
+    this.ask({
+      dex: m.dex,
+      text,
+      actions: [
+        { label: 'Yes', primary: true, run: yes },
+        { label: 'No', run: () => {} },
+      ],
+    })
+  }
+  private roleQuestion(m: Mon, r: Role) {
+    const g = this.game
+    const name = g.name(m)
+    const lives = g.livesOn(m.id)
+    if (r === 'party') return lives ? `Move ${name} here to your party? It leaves ${ISLANDS.find((i) => i.id === lives)!.name}.` : `Move ${name} to your party?`
+    if (r === 'box') return `Put ${name} in the Box? It rests there and doesn't grow.`
+    if (r === 'daycare') return `Leave ${name} at the Day Care?`
+    const job = JOBS.find((j) => `job:${j.id}` === r)
+    return job ? `Give ${name} the ${job.name.toLowerCase()} job?` : `Move ${name}?`
+  }
+  /** Where a Pokémon is, in a few words (its card's status line and its row). */
+  private whereText(m: Mon) {
+    const g = this.game
+    const role = g.roleOf(m.id)
+    const ex = g.save.expedition
+    const lives = g.livesOn(m.id)
+    if (lives && role === 'box') return `Lives on ${ISLANDS.find((i) => i.id === lives)!.name}`
+    if (role === 'party') return g.isPartner(m.id) ? 'Your partner, in your party' : 'In your party'
+    if (role === 'box') return 'Resting in the Box'
+    if (role === 'daycare') return 'At the Day Care'
+    if (role === 'expedition') return ex ? `Away, ${ex.progress} of ${ex.need} min` : 'Away on a trip'
+    return JOBS.find((j) => `job:${j.id}` === role)?.name ?? ''
+  }
+  /**
+   * One card for a Pokémon wherever it opens (Paul, 2026-11-30): tapped on the island, picked in the
+   * Box, or opened in Party or Helpers. Who it is, its EXP and where it is, then Care, Stay and Trip
+   * with each label beside its buttons. `close` is the close button's attribute; `pet` adds Pet.
+   */
+  private monCard(m: Mon, close: string, pet = false) {
     const g = this.game
     const s = g.save
-    const inParty = s.party.includes(m.id)
-    const open = this.openMon === m.id
-    const pct = Math.round((m.exp / expToNext(m.level)) * 100)
     const role = g.roleOf(m.id)
-    const ex = s.expedition
     const lives = g.livesOn(m.id)
-    const roleText =
-      lives && role === 'box'
-        ? `Lives on ${ISLANDS.find((i) => i.id === lives)!.name}`
-        : role === 'daycare' ? 'At the Day Care' : role === 'expedition' && ex ? `Away, ${ex.progress} of ${ex.need} min` : role.startsWith('job:') ? JOBS.find((j) => `job:${j.id}` === role)!.name : ''
-    const status = roleText
-      ? roleText
-      : m.heldItem
-      ? `${icon(m.heldItem, 'ico-s')} Holding ${aStone(m.heldItem)}.`
-      : m.noEvolve
-        ? 'Ready to evolve.'
-        : `${g.isPartner(m.id) ? 'Your partner. ' : ''}${fmtMinutes(m.focusedMin)} together`
-    let detail = ''
-    if (open) {
-      const locked = g.inSession
-      const usable = g.evolutionOptions(m).filter((e: Evolution) => e.item && (s.bag[e.item] ?? 0) > 0)
-      const btn = (attrs: string, label: string, dis = false, primary = false) => `<button class="px-btn small${primary ? ' primary' : ''}" ${attrs} ${dis ? 'disabled' : ''}>${label}</button>`
-      const away = role === 'expedition' || g.isPartner(m.id) // your partner always stays with you
-      const busy = locked || (role === 'party' && s.party.length <= 1)
-      // where it stays: each choice with the one sentence that says what it does (Paul, 2026-11-18:
-      // what a Pokémon can do was not explained)
-      const stays: { b: string; why: string; job?: boolean }[] = away
-        ? []
-        : [
-            role !== 'party' ? { b: btn(`data-role="${m.id}|party"`, lives ? 'Move here' : 'Party', locked || s.party.length >= PARTY_MAX), why: 'In the party, it lives here and grows while you focus.' } : null,
-            role !== 'box' ? { b: btn(`data-role="${m.id}|box"`, 'Box', busy), why: 'In the Box, it rests and doesn\'t grow.' } : null,
-            role !== 'daycare' && g.taskOpen('daycare') ? { b: btn(`data-role="${m.id}|daycare"`, 'Day Care', busy || !s.daycare.ids.includes(null)), why: `Two Pokémon in the Day Care lay an egg every ${DAYCARE_EVERY} focused minutes.` } : null,
-            ...JOBS.filter((j) => g.canDoJob(m, j.id) && role !== `job:${j.id}`).map((j) => ({
-              b: btn(`data-role="${m.id}|job:${j.id}"`, j.name, busy || !!s.jobs[j.id]),
-              why: jobLine(j.id, jobEvery(j, m.level)),
-              job: true,
-            })),
-          ].filter((x): x is { b: string; why: string; job?: boolean } => !!x)
-      // trips: named by where it goes and for how long, not "Trip 30"
-      const far = [...DESTINATIONS].reverse().find((d) => m.level >= d.level)
-      const tripBtns = away || !g.taskOpen('trips')
-        ? ''
-        : [
-            btn(`data-trip="${m.id}|0"`, 'Shore, 30 min', busy || !!s.expedition || !!s.homecoming),
-            btn(`data-trip="${m.id}|1"`, 'Far shore, 90 min', busy || !!s.expedition || !!s.homecoming),
-            far ? btn(`data-trip="${m.id}|${far.id}"`, `${far.name}, ${far.minutes} min`, busy || !!s.expedition || !!s.homecoming) : '',
-          ].join('')
-      const stoneRow =
-        this.stonePick === m.id
-          ? `<div class="row-actions">${usable.map((e) => btn(`data-give="${m.id}:${e.item}"`, `${icon(e.item!, 'ico-s')}${g.name(e.dex)}`)).join('')}${btn('data-stonecancel="1"', 'Cancel')}</div>`
-          : ''
-      detail = `
-        <div class="mon-detail">
+    const need = expToNext(m.level)
+    const types = (g.species(m.dex)?.types ?? ['normal']).map((t) => `<span class="type t-${t}">${t.toUpperCase()}</span>`).join('')
+    const locked = g.inSession
+    const usable = g.evolutionOptions(m).filter((e: Evolution) => e.item && (s.bag[e.item] ?? 0) > 0)
+    const btn = (attrs: string, label: string, dis = false, primary = false) => `<button class="px-btn small${primary ? ' primary' : ''}" ${attrs} ${dis ? 'disabled' : ''}>${label}</button>`
+    const away = role === 'expedition' || g.isPartner(m.id) // your partner always stays with you
+    const busy = locked || (role === 'party' && s.party.length <= 1)
+    const stays = away
+      ? []
+      : [
+          role !== 'party' ? btn(`data-role="${m.id}|party"`, lives ? 'Move here' : 'Party', locked || s.party.length >= PARTY_MAX) : '',
+          role !== 'box' ? btn(`data-role="${m.id}|box"`, 'Box', busy) : '',
+          role !== 'daycare' && g.taskOpen('daycare') ? btn(`data-role="${m.id}|daycare"`, 'Day Care', busy || !s.daycare.ids.includes(null)) : '',
+          ...JOBS.filter((j) => g.canDoJob(m, j.id) && role !== `job:${j.id}`).map((j) => btn(`data-role="${m.id}|job:${j.id}"`, j.name, busy || !!s.jobs[j.id])),
+        ].filter(Boolean)
+    // trips are named by where they go; the question says how long
+    const far = [...DESTINATIONS].reverse().find((d) => m.level >= d.level)
+    const tripOff = busy || !!s.expedition || !!s.homecoming
+    const trips = away || !g.taskOpen('trips') ? '' : [btn(`data-trip="${m.id}|0"`, 'Shore', tripOff), btn(`data-trip="${m.id}|1"`, 'Far shore', tripOff), far ? btn(`data-trip="${m.id}|${far.id}"`, far.name, tripOff) : ''].join('')
+    const stoneRow =
+      this.stonePick === m.id
+        ? `<div class="row-actions stone-row">${usable.map((e) => btn(`data-give="${m.id}:${e.item}"`, `${icon(e.item!, 'ico-s')}${g.name(e.dex)}`)).join('')}${btn('data-stonecancel="1"', 'Cancel')}</div>`
+        : ''
+    const notes = [m.heldItem ? `${icon(m.heldItem, 'ico-s')}Holding ${aStone(m.heldItem)}.` : '', m.noEvolve ? 'Ready to evolve.' : ''].filter(Boolean).join(' ')
+    return `
+      <div class="mon-card">
+        <div class="sum-head"><img class="sum-face" src="${portraitUrl(m.dex, 'Happy')}" alt="" onerror="this.src='${portraitUrl(m.dex)}'" />
+          <div class="sum-id"><p>${esc(g.name(m))} <span class="hint">Lv${m.level}</span>${m.shiny ? ' <span class="shiny-mark">Shiny</span>' : ''}</p><p class="sum-types">${types}</p></div>
+          <button class="close-x" ${close} aria-label="Close"></button></div>
+        <p class="sum-line"><span class="hint">EXP</span><span class="thin wide"><i style="width:${Math.round((m.exp / need) * 100)}%"></i></span><span class="hint">${need - m.exp} to Lv${m.level + 1}</span></p>
+        <p class="sum-line hint">${this.whereText(m)}. ${fmtMinutes(m.focusedMin)} together.</p>
+        ${notes ? `<p class="sum-line hint">${notes}</p>` : ''}
+        <div class="mon-detail compact-acts">
           <p class="act-label">Care</p>
           <div class="row-actions">
-            ${btn(`data-feed="${m.id}"`, `${icon('oran-berry', 'ico-s')}Feed +${berryExp(m.level)} EXP`, locked || s.berries <= 0, true)}
+            ${btn(`data-feed="${m.id}"`, `${icon('oran-berry', 'ico-s')}Feed +${berryExp(m.level)}`, locked || s.berries <= 0, true)}
+            ${pet ? btn('data-s="pet"', 'Pet') : ''}
             ${usable.length && !m.heldItem ? btn(`data-stones="${m.id}"`, 'Give a stone', locked) : ''}
             ${m.heldItem ? btn(`data-take="${m.id}"`, 'Take stone', locked) : ''}
             ${m.noEvolve ? btn(`data-allow="${m.id}"`, 'Let it evolve') : ''}
             ${g.canSailorTrade(m.id) ? btn(`data-sailor="${m.id}"`, "Sailor's trade", locked, true) : ''}
           </div>
           ${stoneRow}
-          ${stays.length ? `<p class="act-label">Stay</p><div class="row-actions">${stays.map((x) => x.b).join('')}</div>` : ''}
-          ${tripBtns ? `<p class="act-label">Trip</p><div class="row-actions">${tripBtns}</div>` : ''}
-        </div>`
-    }
+          ${stays.length ? `<p class="act-label">Stay</p><div class="row-actions">${stays.join('')}</div>` : ''}
+          ${trips ? `<p class="act-label">Trip</p><div class="row-actions">${trips}</div>` : ''}
+        </div>
+      </div>`
+  }
+  /** A Pokémon in a list: a row, or its card once opened. */
+  private monRow(m: Mon) {
+    const g = this.game
+    const inParty = g.save.party.includes(m.id)
+    if (this.openMon === m.id) return `<div class="mon-row open${inParty ? ' in' : ''}">${this.monCard(m, `data-open="${m.id}"`)}</div>`
+    const pct = Math.round((m.exp / expToNext(m.level)) * 100)
+    const role = g.roleOf(m.id)
+    const status =
+      role !== 'party' && role !== 'box'
+        ? this.whereText(m)
+        : g.livesOn(m.id) && role === 'box'
+          ? this.whereText(m)
+          : m.heldItem
+            ? `${icon(m.heldItem, 'ico-s')} Holding ${aStone(m.heldItem)}.`
+            : m.noEvolve
+              ? 'Ready to evolve.'
+              : `${g.isPartner(m.id) ? 'Your partner. ' : ''}${fmtMinutes(m.focusedMin)} together`
     return `
-      <div class="mon-row${inParty ? ' in' : ''}${open ? ' open' : ''}">
+      <div class="mon-row${inParty ? ' in' : ''}">
         <button class="mon-head" data-open="${m.id}">
           <img src="${portraitUrl(m.dex)}" alt="" />
           <span class="mon-main">
@@ -1129,7 +1390,6 @@ export class Hud {
             <span class="hint">${status}</span>
           </span>
         </button>
-        ${detail}
       </div>`
   }
 
@@ -1158,6 +1418,7 @@ export class Hud {
       const from = Object.entries(g.roster).find(([, s]) => s.evolvesTo.some((e) => e.dex === d))
       const how = (() => {
         if (sp.stage === 1 && sp.rarity === 'deep') return 'Found at the bottom of a dungeon, after you clear it.'
+        if (sp.rarity === 'mythical') return d === 151 ? 'Mythical. It drifts over a Friend Island now and then.' : 'Mythical. It comes to a Friend Island when its wish comes true.'
         if (sp.stage === 1) return `${sp.rarity === 'starter' ? 'Starter.' : `${sp.rarity === 'common' ? 'Common' : sp.rarity === 'uncommon' ? 'Uncommon' : 'Rare'}.`} ${g.lureNotes(d, (id) => decorDef(id)?.name ?? id).join(' ')}`
         if (!from) return ''
         const e = from[1].evolvesTo.find((x) => x.dex === d)!
@@ -1230,7 +1491,53 @@ export class Hud {
   }
 
   // Island: decorations bought with shells, placed on fixed spots
+  /** The Friend Island's Decor page: its own set, bought with shells and placed up here only. */
+  private friendIslandTab() {
+    const g = this.game
+    const fi = g.friendIsland
+    if (this.subOf('island') === 'wishes') return this.wishesView()
+    const room = this.h.friendRoom?.()
+    if (room && !room.host) return `<p class="note">This is ${esc(room.hostName || 'a friend')}'s Friend Island. You can decorate your own when you fly up from home.</p>`
+    const locked = g.inSession
+    const placed = new Set(Object.values(fi.decor.slots).filter(Boolean) as string[])
+    const cat = (this.h.friendCatalog?.() ?? []).filter((c) => !c.wish || fi.decor.owned.includes(c.id))
+    const cards = cat
+      .map((item) => {
+        const owned = fi.decor.owned.includes(item.id)
+        const act = !owned
+          ? `<button class="px-btn small${g.save.shells >= item.price ? ' primary' : ''}" data-fbuy="${item.id}" ${g.save.shells < item.price || locked ? 'disabled' : ''}>${icon('shoal-shell', 'ico-s')}${item.price}</button>`
+          : placed.has(item.id)
+            ? `<button class="px-btn small" data-fmove="${item.id}" ${locked ? 'disabled' : ''}>Move</button><button class="px-btn small" data-fstore="${item.id}" ${locked ? 'disabled' : ''}>Store</button>`
+            : `<button class="px-btn small primary" data-fplace="${item.id}" ${locked ? 'disabled' : ''}>Place</button>`
+        const lamp = owned && LAMPS.has(item.id) ? g.save.lamps?.[item.id] ?? { on: 0, owned: 0 } : null
+        const reach = lamp
+          ? `<p class="hint reach-label">Reach</p><div class="segs reach">${REACH.map((r, i) => `<button class="seg${lamp.on === i ? ' on' : ''}" data-reach="${item.id}|${i}" ${i > lamp.owned && (locked || g.save.shells < r.price - REACH[lamp.owned].price) ? 'disabled' : ''}>${i > lamp.owned ? `${icon('shoal-shell', 'ico-s')}${r.price - REACH[lamp.owned].price}` : r.name}</button>`).join('')}</div>`
+          : ''
+        return `<div class="decor-card${placed.has(item.id) ? ' on' : ''}${item.wish ? ' wish' : ''}" title="${esc(item.blurb)}"><p>${item.name}</p><p class="hint">${item.wish ? `For ${item.wish}` : owned ? (placed.has(item.id) ? 'Placed' : 'Stored') : 'Shop'}</p><div class="row-actions">${act}</div>${reach}</div>`
+      })
+      .join('')
+    const wallet = `<p class="inv"><span title="Shells">${icon('shoal-shell')}<b>×${g.save.shells}</b></span></p>${locked ? '<p class="note">Locked while focusing.</p>' : ''}`
+    return `${wallet}<div class="row-actions"><button class="px-btn small primary" data-arrange="1" ${locked ? 'disabled' : ''}>Arrange the island</button></div><p class="act-why">These decorations are only for the Friend Island. Double-click one up here to move it.</p><div class="decor-grid">${cards}</div>`
+  }
+  /** Wishes: each mythical's goal, how far along it is, and what came true. */
+  private wishesView() {
+    const ws = this.h.wishes?.() ?? []
+    const g = this.game
+    const rows = ws
+      .map((w) => {
+        const pct = Math.min(100, Math.round((w.have / w.need) * 100))
+        const who = w.seen || w.caught ? esc(w.name) : '???'
+        const state = w.caught ? `${who} lives here.` : w.granted ? `Wish granted. Place the ${esc(w.decor ?? 'decoration')} and ${who} may come after a session up here.` : w.need === 1 ? 'Not yet.' : `${Math.min(w.have, w.need)} of ${w.need} ${w.unit}`
+        // who it is stays a silhouette until you have seen it
+        const face = `<img class="wish-face${w.caught || w.seen ? '' : ' silhouette'}" src="${portraitUrl(w.dex)}" alt="" />`
+        return `<div class="wish-row${w.caught ? ' done' : w.granted ? ' granted' : ''}">${face}<div class="mon-main"><p>${w.goal}</p>${w.granted || w.caught || w.need === 1 ? '' : `<span class="bar"><i style="width:${pct}%"></i></span>`}<p class="hint">${state}</p></div></div>`
+      })
+      .join('')
+    const mew = g.friendIsland.residents.some((r) => r.dex === 151)
+    return `${rows}<p class="hint wish-note">${mew ? 'Mew lives here too.' : 'Some say a pink Pokémon drifts by now and then, when friends study up here.'}</p>`
+  }
   private islandTab() {
+    if (this.h.friendMode) return this.friendIslandTab()
     if (this.subOf('island') === 'journal') return this.logTab()
     const g = this.game
     const d = g.save.decor
@@ -1246,7 +1553,12 @@ export class Hud {
           ? `<button class="px-btn small" data-move="${item.id}" ${locked ? 'disabled' : ''}>Move</button><button class="px-btn small" data-store="${item.id}" ${locked ? 'disabled' : ''}>Store</button>`
           : `<button class="px-btn small primary" data-place="${item.id}" ${!free || locked ? 'disabled' : ''}>Place</button>`
       const loves = (DECOR_LOVES[item.id] ?? []).map((d) => (g.save.seen.includes(d) ? g.name(d) : '???')).join(', ')
-      return `<div class="decor-card${placed.has(item.id) ? ' on' : ''}" title="${loves ? `Loved by ${loves}` : ''}"><p>${item.name}</p><p class="hint">${owned ? (placed.has(item.id) ? 'Placed' : 'Stored') : 'Shop'}</p><div class="row-actions">${act}</div></div>`
+      // a lamp's reach (2026-11-30): Near, Wide and Far, the ones not bought yet with their price
+      const lamp = owned && LAMPS.has(item.id) ? g.save.lamps?.[item.id] ?? { on: 0, owned: 0 } : null
+      const reach = lamp
+        ? `<p class="hint reach-label">Reach</p><div class="segs reach">${REACH.map((r, i) => `<button class="seg${lamp.on === i ? ' on' : ''}" data-reach="${item.id}|${i}" ${i > lamp.owned && (locked || g.save.shells < r.price - REACH[lamp.owned].price) ? 'disabled' : ''} title="${i > lamp.owned ? `${r.name}, ${r.price - REACH[lamp.owned].price} shells` : r.name}">${i > lamp.owned ? `${icon('shoal-shell', 'ico-s')}${r.price - REACH[lamp.owned].price}` : r.name}</button>`).join('')}</div>`
+        : ''
+      return `<div class="decor-card${placed.has(item.id) ? ' on' : ''}" title="${loves ? `Loved by ${loves}` : ''}"><p>${item.name}</p><p class="hint">${owned ? (placed.has(item.id) ? 'Placed' : 'Stored') : 'Shop'}</p><div class="row-actions">${act}</div>${reach}</div>`
     }).join('')
     const star = icon('star-piece', 'ico-s')
     const shell = icon('shoal-shell', 'ico-s')
@@ -1268,7 +1580,7 @@ export class Hud {
     const wallet = `<p class="inv"><span title="Shells">${icon('shoal-shell')}<b>×${g.save.shells}</b></span><span title="Star Pieces">${icon('star-piece')}<b>×${g.save.starPieces}</b></span></p>${locked ? '<p class="note">Locked while focusing.</p>' : ''}`
     if (view === 'habitats') return `${wallet}${habitats}`
     if (view === 'decor')
-      return `${wallet.replace('</p>', `<span>${free} of ${open.length} spots free</span></p>`)}<div class="row-actions"><button class="px-btn small primary" data-arrange="1" ${locked ? 'disabled' : ''}>Arrange the island</button></div><p class="act-why">Drag decorations anywhere they fit. More spots open with focused hours and the Pokédex.</p><div class="decor-grid">${rows}</div>`
+      return `${wallet.replace('</p>', `<span>${free} of ${open.length} spots free</span></p>`)}<div class="row-actions"><button class="px-btn small primary" data-arrange="1" ${locked ? 'disabled' : ''}>Arrange the island</button></div><p class="act-why">Double-click a decoration on the island to move it. Tap a lamp to choose how far its light reaches.</p><div class="decor-grid">${rows}</div>`
     const upgrades = UPGRADES.map((u) => {
       const have = g.save.upgrades.includes(u.id)
       const act = have ? `<span class="hint">Built</span>` : `<button class="px-btn small${g.save.starPieces >= u.stars ? ' primary' : ''}" data-upgrade="${u.id}" ${g.save.starPieces < u.stars || locked ? 'disabled' : ''}>${star}${u.stars}</button>`
@@ -1389,18 +1701,72 @@ export class Hud {
   }
   /** Open trades: offers to you, and yours waiting for an answer (claims happen on their own at a break). */
   private tradesHtml() {
-    const ts = (this.h.trades?.() ?? []).filter((t) => (!t.mine && t.state === 'offered' && !t.expired) || (t.mine && t.state === 'offered' && !t.expired))
+    // offer, counter-offer, accept (Paul, 2026-11-30): each row says which step it is on
+    const ts = (this.h.trades?.() ?? []).filter((t) => t.todo !== 'claim')
     if (!ts.length) return ''
     const g = this.game
     const mon = (m: { dex: number; level: number; shiny?: boolean }) => `${m.shiny ? 'shiny ' : ''}${g.name(m.dex)} Lv${m.level}`
-    return `<p class="row-title">Trades</p>` + ts.map((t) =>
-      t.mine
-        ? `<div class="decor-row"><img class="shop-ico mini-face" src="${portraitUrl(t.offered.dex)}" alt="" /><div class="mon-main"><p class="hint">Waiting for ${esc(t.other)} to answer your ${mon(t.offered)}.</p></div><div class="row-actions"><button class="px-btn small" data-tdecline="${t.id}">Take it back</button></div></div>`
-        : `<div class="decor-row"><img class="shop-ico mini-face" src="${portraitUrl(t.offered.dex)}" alt="" /><div class="mon-main"><p>${esc(t.other)} offers a ${mon(t.offered)}.</p>${this.tradeAnswer === t.id ? this.monPicker('taccept', t.id, 'Send which one back?') : ''}</div><div class="row-actions"><button class="px-btn small primary" data-tanswer="${t.id}">Trade</button><button class="px-btn small" data-tdecline="${t.id}">No thanks</button></div></div>`,
-    ).join('')
+    const row = (face: number, text: string, buttons: string, extra = '') =>
+      `<div class="decor-row"><img class="shop-ico mini-face" src="${portraitUrl(face)}" alt="" /><div class="mon-main"><p>${text}</p>${extra}</div><div class="row-actions">${buttons}</div></div>`
+    return `<p class="row-title">Trades</p>` + ts.map((t) => {
+      const who = esc(t.other)
+      if (t.mine && t.todo === 'decide' && t.back)
+        return row(t.back.dex, `${who} offers a ${mon(t.back)} for your ${mon(t.offered)}.`, `<button class="px-btn small primary" data-tconfirm="${t.id}">Accept</button><button class="px-btn small" data-tdecline="${t.id}">No thanks</button>`)
+      if (t.mine) return row(t.offered.dex, `<span class="hint">Waiting for ${who} to answer your ${mon(t.offered)}.</span>`, `<button class="px-btn small" data-tdecline="${t.id}">Take it back</button>`)
+      if (t.todo === 'wait' && t.back)
+        return row(t.back.dex, `<span class="hint">You offered your ${mon(t.back)} for ${who}'s ${mon(t.offered)}. ${who} decides next.</span>`, `<button class="px-btn small" data-tdecline="${t.id}">Call it off</button>`)
+      return row(
+        t.offered.dex,
+        `${who} offers a ${mon(t.offered)}.`,
+        `<button class="px-btn small primary" data-tanswer="${t.id}">Offer one back</button><button class="px-btn small" data-tdecline="${t.id}">No thanks</button>`,
+        this.tradeAnswer === t.id ? this.monPicker('taccept', t.id, 'Offer which one?') : '',
+      )
+    }).join('')
   }
 
+  /** Mail: trades waiting on you, then every letter, newest first (Paul, 2026-11-30). */
+  private mailTab() {
+    const g = this.game
+    const list = g.save.mail ?? []
+    for (const m of list) if (!m.read) this.mailNew.add(m.id)
+    g.readMail()
+    const day = (t: number) => new Date(t).toDateString()
+    const today = day(g.now())
+    const yest = day(g.now() - 864e5)
+    const when = (t: number) => (day(t) === today ? 'Today' : day(t) === yest ? 'Yesterday' : new Date(t).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }))
+    const placed = new Set(Object.values(g.save.decor.slots).filter(Boolean))
+    const rows = [...list]
+      .reverse()
+      .map((m) => {
+        const face = m.dex ? `<img class="mail-face" src="${portraitUrl(m.dex)}" alt="" />` : `<img class="mail-face bottle" src="${BOTTLE_ICON}" alt="" />`
+        const act = m.place && !placed.has(m.place) ? `<div class="row-actions"><button class="px-btn small primary" data-place="${m.place}" ${g.inSession ? 'disabled' : ''}>Place it</button></div>` : ''
+        return `<div class="mail-row${this.mailNew.has(m.id) ? ' new' : ''}">${face}<div class="mon-main"><p>${esc(m.text)}</p><p class="hint">${when(m.t)}</p></div>${act}</div>`
+      })
+      .join('')
+    return `${this.tradesHtml()}${rows ? `<p class="row-title">Letters</p>${rows}` : `<p class="note">Nothing yet. Gifts, trades and messages from friends come here, and a bottle washes up on the beach when one arrives.</p>`}`
+  }
   private friendsTab() {
+    if (this.subOf('friends') === 'mail') return this.mailTab()
+    // the Friend Island (2026-11-30): up and back from here
+    const room = this.h.friendRoom?.()
+    const here = room?.members.length ? ` Here now: ${room.members.map(esc).join(', ')}.` : ''
+    const roomLine = room
+      ? room.host
+        ? `<p class="note">Your room code is <b class="room-code">${room.code}</b>. Invite a friend below, or give them the code.${here}</p>`
+        : `<p class="note">You're on ${esc(room.hostName || 'a friend')}'s Friend Island.${here}</p>`
+      : ''
+    const fly = this.h.friendMode
+      ? `<div class="fly-row"><button class="px-btn small" data-act="flyhome">Fly home</button></div>${roomLine}`
+      : this.h.friendUnlocked?.()
+        ? `<div class="fly-row"><button class="px-btn small primary" data-act="flyfriend">Fly to the Friend Island</button></div>`
+        : ''
+    // a friend's room code, typed: their Friend Island, live (no invite needed)
+    const join = !this.h.friendMode && this.h.cloud.state() === 'ready'
+      ? `<form class="inline-form" data-form="fjoin"><input class="px-input" name="code" maxlength="4" placeholder="Friend Island code" autocomplete="off" spellcheck="false" /><button class="px-btn small">Join</button></form>`
+      : ''
+    return fly + join + this.friendsBody()
+  }
+  private friendsBody() {
     const c = this.h.cloud
     const st = c.state()
     if (st === 'off') return `<p class="note">Friends are not available here.</p>`
@@ -1430,7 +1796,10 @@ export class Hud {
         const party = f.party.slice(1, 4).map((p) => `<span class="mini"><img src="${portraitUrl(p.dex)}" alt="" /><i>${p.level}</i></span>`).join('')
         const status = f.studying ? '<span class="live-dot"></span>Studying now' : f.dayMin ? `${fmtLen(f.dayMin * 60)} today` : 'Resting'
         // one main move: join a friend who is studying, else go and see their island
-        const main = f.studying && free && !g.save.session ? `<button class="px-btn small primary" data-together="1">Study together</button>` : free ? `<button class="px-btn small primary" data-visit="${f.id}">Visit</button>` : ''
+        const room = this.h.friendRoom?.()
+        const main = room?.host
+          ? `<button class="px-btn small primary" data-finvite="${f.id}|${esc(f.name)}">Invite up here</button>`
+          : f.studying && free && !g.save.session ? `<button class="px-btn small primary" data-together="1">Study together</button>` : free ? `<button class="px-btn small primary" data-visit="${f.id}">Visit</button>` : ''
         const open = this.friendMore === f.id
         const waveBtn = f.studying && free ? `<button class="px-btn small" data-wave="${f.id}">Wave</button>` : ''
         const dgBtn = free && !f.studying && this.h.inviteDungeon ? `<button class="px-btn small" data-dginvite="${f.id}">Dungeon</button>` : ''
@@ -1452,7 +1821,7 @@ export class Hud {
     return `<div class="fc-me"><span class="hint">You are</span> <b>@${esc(me.handle)}</b></div>
       <form class="inline-form" data-form="add"><input class="px-input" name="handle" maxlength="21" placeholder="Friend's @handle" required /><button class="px-btn small">Add</button></form>
       ${reqs}
-      ${this.tradesHtml()}
+      ${(this.h.trades?.() ?? []).some((t) => t.todo !== 'claim') ? `<p class="note">A trade is waiting in Mail.</p>` : ''}
       ${fc ? cards || `<p class="note">No friends yet. Ask a friend for their @handle.</p>` : `<p class="note">Loading…</p>`}
       ${fc?.error ? `<p class="note">${esc(fc.error)}</p>` : ''}
       <button class="px-btn small quiet" data-act="signout">Sign out</button>`
@@ -1547,6 +1916,17 @@ export class Hud {
     }
     const act = at('act')
     if (act === 'close') return this.closeSheet()
+    if (act === 'flyfriend' || act === 'flyhome') {
+      this.closeSheet()
+      return act === 'flyfriend' ? this.h.flyFriend?.() : this.h.flyHome?.()
+    }
+    const finv = at('finvite')
+    if (finv) {
+      const [fid, fname] = finv.split('|')
+      return this.h.inviteFriendIsland?.(fid, fname)
+    }
+    const fd = at('fbuy') ? ['buy', at('fbuy')] : at('fplace') ? ['place', at('fplace')] : at('fmove') ? ['move', at('fmove')] : at('fstore') ? ['store', at('fstore')] : null
+    if (fd) return this.h.friendDecor?.(fd[0] as 'buy' | 'place' | 'move' | 'store', fd[1]!)
     if (act === 'idle') return this.h.enableIdle()
     if (act === 'quit') return this.h.quit?.()
     if (act === 'challenge') return this.h.challenge()
@@ -1581,8 +1961,13 @@ export class Hud {
     const toffer = at('toffer')
     if (toffer) {
       const [fid, mid] = toffer.split('|')
-      this.tradeTo = null
-      return this.h.tradeOffer?.(fid, mid)
+      const m = this.game.mon(mid)
+      const who = this.friendsCache?.friends.find((f) => f.id === fid)?.name ?? 'your friend'
+      if (!m) return
+      return this.confirm(m, `Offer ${this.game.name(m)} to ${who}? It waits at the pier until they answer.`, () => {
+        this.tradeTo = null
+        this.h.tradeOffer?.(fid, mid)
+      })
     }
     const tanswer = at('tanswer')
     if (tanswer) {
@@ -1592,8 +1977,26 @@ export class Hud {
     const taccept = at('taccept')
     if (taccept) {
       const [tid, mid] = taccept.split('|')
-      this.tradeAnswer = null
-      return this.h.tradeAccept?.(Number(tid), mid)
+      const m = this.game.mon(mid)
+      const t = this.h.trades?.().find((x) => x.id === Number(tid))
+      if (!m) return
+      return this.confirm(m, `Offer ${this.game.name(m)} back to ${t?.other ?? 'your friend'}? It waits at the pier until they decide.`, () => {
+        this.tradeAnswer = null
+        this.h.tradeAccept?.(Number(tid), mid)
+      })
+    }
+    const tconfirmAsk = at('tconfirm')
+    if (tconfirmAsk) {
+      const t = this.h.trades?.().find((x) => x.id === Number(tconfirmAsk))
+      if (!t?.back) return
+      return this.ask({
+        dex: t.back.dex,
+        text: `Trade your ${this.game.name(t.offered.dex)} for ${t.other}'s ${this.game.name(t.back.dex)}?`,
+        actions: [
+          { label: 'Trade', primary: true, run: () => this.h.tradeConfirm?.(t.id) },
+          { label: 'Not yet', run: () => {} },
+        ],
+      })
     }
     const tdecline = at('tdecline')
     if (tdecline) return this.h.tradeDecline?.(Number(tdecline))
@@ -1606,15 +2009,49 @@ export class Hud {
     }
     const sailTo = at('sail')
     if (sailTo) return this.h.sail(sailTo as IslandId)
+    const boxSort = at('boxsort')
+    if (boxSort) {
+      this.game.save.settings.boxSort = boxSort as 'new' | 'level' | 'dex'
+      this.game.persist()
+      return this.renderSheet()
+    }
+    const reachAt = at('reach')
+    if (reachAt) {
+      const [id, lv] = reachAt.split('|')
+      return this.h.setReach(id, Number(lv))
+    }
+    const hpick = at('hpick')
+    if (hpick) {
+      const [task, id] = hpick.split('|')
+      const m = this.game.mon(id)
+      if (!m) return
+      if (task === 'trips') {
+        this.tripPick = this.tripPick === id ? null : id
+        return this.renderSheet()
+      }
+      const role = (task === 'daycare' ? 'daycare' : `job:${task}`) as Role
+      return this.confirm(m, this.roleQuestion(m, role), () => this.h.assign(id, role))
+    }
+    // a quick Yes or No before a Pokémon moves or leaves (Paul, 2026-11-30)
     const roleAt = at('role')
     if (roleAt) {
       const [id, r] = roleAt.split('|')
-      return this.h.assign(id, r as Role)
+      const m = this.game.mon(id)
+      if (!m) return
+      return this.confirm(m, this.roleQuestion(m, r as Role), () => this.h.assign(id, r as Role))
     }
     const trip = at('trip')
     if (trip) {
       const [id, l] = trip.split('|')
-      return this.h.expedition(id, l === '1', l.length > 1 ? l : undefined)
+      const m = this.game.mon(id)
+      if (!m) return
+      const dest = l.length > 1 ? DESTINATIONS.find((d) => d.id === l) : undefined
+      const where = dest ? `to ${dest.name}` : l === '1' ? 'to the far shore' : 'to the shore'
+      const min = dest ? dest.minutes : l === '1' ? EXPEDITIONS[1].minutes : EXPEDITIONS[0].minutes
+      return this.confirm(m, `Send ${this.game.name(m)} ${where} for ${min} focused minutes?`, () => {
+        this.tripPick = null
+        this.h.expedition(id, l === '1', l.length > 1 ? l : undefined)
+      })
     }
     const hab = at('habitat')
     if (hab) return this.h.buildHabitat(hab as Habitat)
@@ -1662,6 +2099,7 @@ export class Hud {
     if (open) {
       this.openMon = this.openMon === open ? null : open
       this.stonePick = null
+      this.dropAsks('menu')
       return this.renderSheet()
     }
     const task = at('task')
@@ -1709,6 +2147,15 @@ export class Hud {
     e.preventDefault()
     const f = e.target as HTMLFormElement
     const kind = f.dataset.form
+    if (kind === 'fjoin') {
+      const code = (new FormData(f).get('code') ?? '').toString().trim().toUpperCase()
+      if (!/^[A-HJKMNP-Z2-9]{4}$/.test(code)) {
+        this.note = 'Friend Island codes have four letters or numbers.'
+        return this.renderSheet()
+      }
+      this.closeSheet()
+      return this.h.joinFriendIsland?.(code)
+    }
     const val = (name: string) => (f.elements.namedItem(name) as HTMLInputElement | null)?.value ?? ''
     if (kind === 'signin') this.note = await this.h.cloud.signIn(val('email'))
     if (kind === 'name') this.note = await this.h.cloud.claimName(val('name'))

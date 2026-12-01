@@ -47,6 +47,7 @@ export const CATALOG: DecorDef[] = [
   { id: 'batroost', name: 'Bat roost', price: 200, blurb: 'A little wooden box for sleeping by day.' },
   { id: 'mudpatch', name: 'Mud patch', price: 120, blurb: 'Warm mud, good for rolling in.', frost: true },
   { id: 'statue', name: 'Pokédex statue', price: 0, blurb: 'For finishing an island’s Pokédex.', gift: true },
+  { id: 'xmastree', name: 'Christmas tree', price: 0, blurb: 'A holiday gift. Its lights twinkle after dark.', gift: true },
 ]
 
 /** Ground points on the grassy top where a decoration can stand. */
@@ -103,15 +104,16 @@ function mushrooms(): DecorArt {
 }
 
 function sign(): DecorArt {
-  const p = new Pix(14, 18)
-  for (let y = 7; y < 18; y++) {
+  // the post is 6 pixels under the board (Paul, 2026-11-30: the stick was too long at 10)
+  const p = new Pix(14, 14)
+  for (let y = 7; y < 14; y++) {
     p.set(6, y, PAL.wood)
     p.set(7, y, PAL.woodDark)
   }
   for (let y = 1; y < 8; y++) for (let x = 1; x < 13; x++) p.set(x, y, y === 1 ? PAL.woodLight : y === 7 ? PAL.woodDark : PAL.wood)
   for (let x = 3; x < 11; x += 2) p.set(x, 4, PAL.woodGap)
   outline(p, PAL.woodGap)
-  return { img: p.toCanvas(), ax: 7, ay: 17, r: 4 }
+  return { img: p.toCanvas(), ax: 7, ay: 13, r: 4 }
 }
 
 function bench(): DecorArt {
@@ -432,14 +434,79 @@ function statue(): DecorArt {
   return { img: p.toCanvas(), ax: 7, ay: 21, r: 5 }
 }
 
-const PAINTERS: Record<string, () => DecorArt> = { statue,  flowers, stones, mushrooms, sign, bench, umbrella, lantern, campfire, windmill, snowman, icecarving, aurora, leafpile, rockpool, lightningrod, batroost, mudpatch }
+/**
+ * The Christmas tree (Paul, 2026-11-30: a free holiday gift everyone can place): a fir in three
+ * tiers, lit from the top left and outlined in its darkest green, a gold star, a few coloured
+ * lights that twinkle slowly after dark, and two small presents at its foot.
+ */
+function xmastree(): DecorArt {
+  const p = new Pix(24, 34)
+  const dark = hex('#2a6438')
+  const mid = hex('#3c8446')
+  const lit = hex('#58a456')
+  // the trunk
+  for (let y = 28; y < 33; y++) for (let x = 11; x < 14; x++) p.set(x, y, x === 11 ? hex('#8a5a32') : hex('#6a4426'))
+  // three tiers, each wider and lower than the last
+  const tiers = [
+    [5, 13, 6],
+    [10, 20, 8],
+    [16, 28, 11],
+  ]
+  for (const [top, bottom, half] of tiers)
+    for (let y = top; y < bottom; y++) {
+      const w = Math.round(((y - top + 1) / (bottom - top)) * half)
+      for (let x = 12 - w; x <= 12 + w; x++) {
+        const edge = y === bottom - 1
+        p.set(x, y, edge ? dark : x < 12 - w / 3 ? lit : x > 12 + w / 2 ? dark : mid)
+      }
+    }
+  // the star
+  const gold = hex('#f8d030')
+  for (const [x, y] of [[12, 1], [11, 2], [12, 2], [13, 2], [10, 3], [11, 3], [12, 3], [13, 3], [14, 3], [11, 4], [13, 4], [12, 4]]) p.set(x, y, gold)
+  // presents: red with a gold ribbon, blue with a white one
+  for (let y = 29; y < 33; y++)
+    for (let x = 4; x < 9; x++) p.set(x, y, x === 6 || y === 30 ? gold : hex('#d84848'))
+  for (let y = 30; y < 33; y++)
+    for (let x = 16; x < 20; x++) p.set(x, y, x === 17 || y === 31 ? hex('#f4f0e8') : hex('#4878c8'))
+  outline(p, hex('#1c4428'))
+  // the lights, set on the green after the outline so they sit inside the tree
+  const LIGHTS: [number, number, string][] = [[10, 10, '#f06060'], [14, 12, '#f8d030'], [8, 16, '#68a8f0'], [13, 17, '#f06060'], [16, 19, '#f8d030'], [6, 23, '#f8d030'], [11, 24, '#68a8f0'], [17, 25, '#f06060'], [14, 22, '#68a8f0']]
+  for (const [x, y, c] of LIGHTS) p.set(x, y, hex(c))
+  return {
+    img: p.toCanvas(),
+    ax: 12,
+    ay: 32,
+    r: 8,
+    glow: { x: 0, y: -14, r: 24, rgb: '255, 214, 150' },
+    live: (g, x, y, t, night) => {
+      // after dark each light brightens and dims on its own slow beat
+      if (night < 0.05) return
+      LIGHTS.forEach(([lx, ly, c], i) => {
+        const k = 0.5 + 0.5 * Math.sin(t * 1.1 + i * 2.3)
+        g.globalAlpha = night * (0.35 + 0.65 * k)
+        g.fillStyle = c === '#68a8f0' ? '#b8dcff' : c === '#f8d030' ? '#fff0a0' : '#ffb0a0'
+        g.fillRect(x - 12 + lx, y - 32 + ly, 1, 1)
+      })
+      g.globalAlpha = 1
+    },
+  }
+}
+const PAINTERS: Record<string, () => DecorArt> = { xmastree, statue,  flowers, stones, mushrooms, sign, bench, umbrella, lantern, campfire, windmill, snowman, icecarving, aurora, leafpile, rockpool, lightningrod, batroost, mudpatch }
 const cache = new Map<string, DecorArt>()
+/**
+ * More decorations from elsewhere (the Friend Island's set, 2026-11-30): main.ts registers their
+ * painters and catalog here, so this file needs no import of theirs.
+ */
+export const EXTRA_ART: ((id: string) => DecorArt | undefined)[] = []
+export const EXTRA_DEFS: { id: string; name: string; price: number; blurb: string; wish?: string }[] = []
 export function decorArt(id: string) {
   let a = cache.get(id)
   if (!a && PAINTERS[id]) {
     a = PAINTERS[id]()
     cache.set(id, a)
   }
+  if (!a) for (const f of EXTRA_ART) if ((a = f(id))) break
   return a
 }
-export const decorDef = (id: string) => CATALOG.find((d) => d.id === id)
+export const decorDef = (id: string) => CATALOG.find((d) => d.id === id) ?? EXTRA_DEFS.find((d) => d.id === id)
+

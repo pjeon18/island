@@ -31,7 +31,7 @@ import { Species, dirFrom, drawFrame, frameAt, loadManifest, loadSpecies } from 
 import { generateFloor } from './gen'
 import { loadNature } from '../nature'
 import '../cursors'
-import { DungeonMap, Entity, Modifier, OUTDOOR, T, TILE, TrapKind, bakeMap, walkableTile } from './map'
+import { DungeonMap, Entity, Modifier, OUTDOOR, T, TILE, TrapKind, bakeMap, cageTones, walkableTile } from './map'
 import { type Event as NetEvent, type Hello, type Input, type Net, type Snap, type Start, type TeamMon, connectRoom, makeRoomCode } from './net'
 // the outdoor explorations draw Flurmimon's pieces, so the atlas loads before any floor is baked
 await loadNature()
@@ -46,6 +46,13 @@ const FLOORS = 4 // three generated floors, then the hand-made boss floor
 const DEEP_LAST = FLOORS + 3 // after a gate's first clear, a run can go on to B5 to B7
 const LAPRAS = 131 // Glacier Grotto's guardian has its own kit
 const ARCANINE = 59 // and Ember Crater's
+/**
+ * A caged Pokémon (2026-11-30, Paul: "really rare, but also make it rare pokemon"): about one run
+ * in twelve has one, on one of its three generated floors. An iron chest on the same floor holds
+ * the key. The key is never saved, so leaving the dungeon loses it.
+ */
+const PRISON_CHANCE = 1 / 12
+const PRISON_OPEN = 2.8 // seconds of the calm moment as the cage opens and it leaves for your island
 /** The arrival line for each floor modifier. */
 const MOD_LINE: Record<Modifier, string> = {
   fog: 'Fog hangs here. Your light reaches less far.',
@@ -297,6 +304,7 @@ interface Thing {
   open: boolean
   big?: boolean // the miniboss's or boss's chest
   free?: boolean // a wooden supply crate: shells and everyday things
+  holdsKey?: boolean // the iron chest with the key to the floor's cage
   key: string // saved in the run once opened, so leaving and continuing can't refill it
 }
 type Items = { oran: number; sitrus: number; seed: number; elixir: number }
@@ -314,6 +322,9 @@ interface Run {
   deep?: number // a cleared run's special Pokémon, waiting for its one throw
   deepLevel?: number // the deep floors' level (the strongest party Pokémon's level minus 5)
   over?: boolean // the run has ended and only the special catch is left
+  prison?: number // the generated floor with a caged Pokémon (0 or missing: none this run)
+  prisonDex?: number // who is in the cage (the host chooses)
+  freed?: boolean // it has been let out and has gone to the island
 }
 
 // ---------- page ----------
@@ -342,11 +353,15 @@ dncv.width = VW
 dncv.height = VH
 const dng = dncv.getContext('2d', { willReadFrequently: true })!
 let hs = 1
+let hudW = VW // the HUD's width in its own pixels (the minimap picks its size from it)
+let miniAt = -1 // when the minimap was last drawn (-1: redraw it now)
 function fit() {
   const s = Math.max(1, Math.floor(Math.min(innerWidth / VW, innerHeight / VH)))
   view.style.width = `${VW * s}px`
   view.style.height = `${VH * s}px`
   hs = Math.max(1, Math.floor(s / 2))
+  hudW = (VW * s) / hs
+  miniAt = -1
   hud.style.width = `${(VW * s) / hs}px`
   hud.style.height = `${(VH * s) / hs}px`
   hud.style.transform = `scale(${hs})`
@@ -369,6 +384,20 @@ let warnings: Warning[] = []
 let traps: Trap[] = []
 let things: Thing[] = []
 let lead = 0
+/** The floor's caged Pokémon (state 0 locked, 1 the cage opening, 2 gone to the island). */
+interface Prison {
+  x: number
+  y: number
+  dex: number
+  level: number
+  state: 0 | 1 | 2
+  t: number // seconds since the cage began to open
+  seen: boolean // someone has seen it (the key's line changes)
+  near: boolean // our lead stands by it (its line shows once per visit)
+}
+let prison: Prison | null = null
+let hasKey = false // the cage's key: held only on this floor, never saved
+let keyWarned = false // "you still hold the key" by the stairs, once a floor
 let state: 'intro' | 'play' | 'paused' | 'won' | 'lost' | 'busy' = 'intro'
 let bossDown = false
 let calm = 0 // seconds since the last fight
@@ -1246,6 +1275,12 @@ function floorExtras(n: number) {
   const sh = map.entities.find((e) => e.kind === 'shrine')
   shrine = sh ? { x: sh.x * TILE + 8, y: sh.y * TILE + 10, used: done('shrine'), told: false } : null
   house = sp?.kind === 'house' ? { tripped: false, done: false } : null
+  // a caged Pokémon: the cage is solid, and the key is never carried to another floor
+  const pz = map.entities.find((e) => e.kind === 'prison')
+  prison = pz ? { x: pz.x * TILE + 8, y: pz.y * TILE + 12, dex: run.prisonDex ?? 0, level: pz.level ?? 10, state: run.freed ? 2 : 0, t: PRISON_OPEN, seen: false, near: false } : null
+  if (prison) baked.solid.push({ x: prison.x, y: prison.y - 1, r: 9 })
+  hasKey = false
+  keyWarned = false
 }
 /** Host: the monster house, the lever and the shrine. */
 function updateRoom(dt: number) {
@@ -1334,6 +1369,13 @@ function updateThings() {
       if (got) sfx('coin')
       hint('pot', 'Pots hold berries and seeds for this run only.')
       toast(got ? `Found ${ITEM_NAME[got]}.` : 'The pot was empty.')
+    } else if (th.holdsKey) {
+      // the iron chest: the key to this floor's cage, for the whole room to use
+      th.open = true
+      hasKey = true
+      hudKey = ''
+      sfx('unlock')
+      toast(keyLine(ls.some((l) => isMine(l) && Math.hypot(l.x - th.x, l.y - th.y) <= 11)), false, 4200)
     } else if (th.free) {
       // a supply crate: each player rolls their own
       th.open = true
@@ -1366,6 +1408,69 @@ function updateThings() {
   }
 }
 let sealedToast = -10
+/** Host or solo: a lead with the key beside the cage lets the Pokémon out. */
+function updatePrison() {
+  if (!prison || prison.state !== 0 || !hasKey || !prison.dex) return
+  if (!leads().some((l) => !l.dead && Math.hypot(l.x - prison!.x, (l.y - prison!.y) * 1.2) < 26)) return
+  prison.state = 1
+  prison.t = 0
+  hasKey = false
+  run.freed = true
+  hudKey = ''
+  if (mode === 'host' && guests.size) net?.sendEvent({ kind: 'freed', dex: prison.dex, level: prison.level })
+  welcomeFreed(prison.dex, prison.level)
+  saveRun()
+}
+/**
+ * Everyone, each frame: the cage's calm moment, and the lines for our own lead (the guest gets
+ * the cage's state from the host and says its own lines).
+ */
+function tickPrison(dt: number) {
+  if (!prison) return
+  prison.t += dt
+  if (prison.state === 1 && prison.t >= PRISON_OPEN && mode !== 'guest') prison.state = 2
+  const me = mode === 'guest' ? actors.get(guestLeadId) : party[lead]
+  if (!me || me.dead || state !== 'play') return
+  if (!prison.seen && seenAt(prison.x, prison.y - 6)) {
+    prison.seen = true
+    if (prison.state === 0 && !hasKey) toast(keyGone() ? 'A Pokémon is locked in a cage, and its key is gone.' : 'A Pokémon is locked in a cage. The key must be somewhere on this floor.', false, 4200)
+  }
+  const d = Math.hypot(me.x - prison.x, (me.y - prison.y) * 1.2)
+  if (prison.state === 0 && !hasKey && d < 26 && !prison.near) {
+    prison.near = true
+    if (prison.seen && time > 1) toast(keyGone() ? 'The cage is locked, and its key is gone.' : 'The cage is locked. Its key is somewhere on this floor.', true)
+  }
+  if (d > 44) prison.near = false
+  // the key only opens this floor's cage: say so once if you walk toward the stairs with it
+  if (hasKey && prison.state === 0 && exit && !keyWarned && dist(me, exit) < 44) {
+    keyWarned = true
+    toast('You still hold the key to the cage on this floor.', false, 3600)
+  }
+}
+/** The line when the key turns up: yours, or a friend's in co-op. */
+function keyLine(yours: boolean) {
+  const who = yours ? 'You' : 'Your friend'
+  return prison?.seen ? `${who} found the key to the cage.` : `${who} found a small key. Someone is locked up on this floor.`
+}
+/** The key chest is open but nobody holds the key: it was lost by leaving the dungeon. */
+const keyGone = () => !hasKey && !!things.find((t) => t.holdsKey)?.open
+/** The freed Pokémon joins this player's own island (each player in a co-op room gets it). */
+function welcomeFreed(dex: number, level: number) {
+  const name = game.name(dex)
+  sfx('unlock')
+  toast(`The cage is open. ${name} is free!`, false, 3200)
+  if (test) return
+  latest()
+  const { star } = game.befriend(dex, level)
+  game.note('catch', `Freed ${name} from a cage in ${hand.name}.`, { dex })
+  run.found.push(`Freed ${name}.`)
+  // a calm moment, then where it went (real time: a guest has no sim timers)
+  setTimeout(() => {
+    sfx('give')
+    toast(`${name} will be waiting for you on your island.`, false, 3600)
+  }, 2000)
+  if (star) setTimeout(() => toast('A new species. You found a Star Piece!', false, 3000), 5800)
+}
 const ITEM_NAME: Record<keyof Items, string> = { oran: 'an Oran Berry', sitrus: 'a Sitrus Berry', seed: 'a Reviver Seed', elixir: 'a Max Elixir' }
 const ITEM_SHORT: Record<keyof Items, string> = { oran: 'Oran Berry', sitrus: 'Sitrus Berry', seed: 'Reviver Seed', elixir: 'Max Elixir' }
 /**
@@ -1702,6 +1807,8 @@ function update(dt: number) {
   updateTraps(dt)
   updatePools(dt)
   updateThings()
+  updatePrison()
+  tickPrison(dt)
   updateRoom(dt)
   // out of combat the party recovers a little; fainted partners wait for the stairs or a Reviver Seed
   const fighting = alive(foes).some((f) => f.awake && !f.roam && party.some((p) => !p.dead && dist(p, f) < 140))
@@ -1804,7 +1911,10 @@ function snapshot(): Snap {
     r: rings.filter((r) => r.t < 0.5).map((r) => [Math.round(r.x), Math.round(r.y), r.max, r.col, +r.t.toFixed(2)]),
     p: pops.map((p) => [Math.round(p.x), Math.round(p.y), p.text, +p.t.toFixed(2), p.col]),
     tr: traps.map((t) => [+t.t.toFixed(2), +t.cd.toFixed(1), t.used ? 1 : 0]),
-    th: things.map((t) => [t.kind === 'pot' ? 0 : t.free ? 2 : 1, t.open ? 1 : 0, t.big ? 1 : 0, Math.round(t.x), Math.round(t.y)]),
+    th: things.map((t) => [t.kind === 'pot' ? 0 : t.holdsKey ? 3 : t.free ? 2 : 1, t.open ? 1 : 0, t.big ? 1 : 0, Math.round(t.x), Math.round(t.y)]),
+    // the caged Pokémon (the host's choice) and whether the room holds its key (2026-11-30)
+    pz: prison ? [prison.dex, prison.state, prison.level] : 0,
+    ky: hasKey ? 1 : 0,
     bd: bossDown ? 1 : 0,
     it: run.items,
     f: run.floor,
@@ -1849,7 +1959,31 @@ function floorMap(n: number): DungeonMap {
   // the deep floors (L10) are at the level the run chose when it went deeper
   const deep = n > FLOORS ? run.deepLevel ?? lo : 0
   const base = deep ? deep - 1 : lo - 6 + (n - 1) * 2
-  return generateFloor({ seed: run.seed, floor: n, name: hand.name, theme: hand.theme, dark: hand.dark, species: dexes, mini, levels: [base, base + 2], miniboss: n >= 2, bigChest: n === DEEP_LAST, coast: isExplore() && n === 1 })
+  const prisoner = !!run.prison && run.prison === n && n < FLOORS
+  return generateFloor({ seed: run.seed, floor: n, name: hand.name, theme: hand.theme, dark: hand.dark, species: dexes, mini, levels: [base, base + 2], miniboss: n >= 2, bigChest: n === DEEP_LAST, coast: isExplore() && n === 1, prisoner })
+}
+/**
+ * Who is in the cage: a rare Pokémon of the island this dungeon belongs to, one you haven't
+ * caught if there is one (2026-11-30). `prisoner=<dex>` in the address picks one for testing.
+ */
+function pickPrisonDex(): number | undefined {
+  const forced = Number(params.get('prisoner'))
+  if (forced > 1 && game.species(forced)) return forced
+  const s = latest()
+  const isl = ISLANDS.find((i) => i.dungeon === run.dungeon || i.explore?.id === run.dungeon)?.id ?? run.gate ?? s.island
+  const rare = (here: boolean) =>
+    Object.entries(game.roster)
+      .filter(([, sp]) => sp.rarity === 'rare' && (here ? (sp.islands ?? ['home']).includes(isl) : sp.islands?.length !== 0))
+      .map(([d]) => Number(d))
+  const pool = rare(true).length ? rare(true) : rare(false)
+  const fresh = pool.filter((d) => !s.caught.includes(d))
+  const from = fresh.length ? fresh : pool
+  return from.length ? from[Math.floor(Math.random() * from.length)] : undefined
+}
+/** A new run's roll for a caged Pokémon: about one run in twelve, on one of B1 to B3. */
+function rollPrison(r: Run) {
+  if (test || Math.random() >= PRISON_CHANCE) return
+  r.prison = 1 + Math.floor(Math.random() * (FLOORS - 1))
 }
 /** The boss's name, for the boss floor's lines. */
 const bossName = () => {
@@ -1891,6 +2025,8 @@ async function loadFloor(n: number) {
   field = new Int16Array(0)
   fieldAt = -1
   const need = new Set<number>(map.entities.filter((e) => e.dex).map((e) => e.dex!))
+  // the caged Pokémon is the host's choice, not the map's
+  if (map.entities.some((e) => e.kind === 'prison') && run.prisonDex) need.add(run.prisonDex)
   await Promise.all([...need].filter((d) => !species.has(d)).map(async (d) => species.set(d, await loadSpecies(manifest, String(d).padStart(4, '0')))))
   const start = map.entities.find((e) => e.kind === 'start') ?? { x: 2, y: 2 }
   party.forEach((p, i) => {
@@ -1922,7 +2058,9 @@ async function loadFloor(n: number) {
   exit = ex ? { x: ex.x * TILE + 8, y: ex.y * TILE + 8 } : null
   bossDown = !foes.some((f) => f.boss)
   floorExtras(n)
-  const spots: { kind: 'pot' | 'chest'; x: number; y: number; big?: boolean; free?: boolean }[] = map.entities.filter((e) => e.kind === 'pot' || e.kind === 'chest').map((e) => ({ kind: e.kind as 'pot' | 'chest', x: e.x * TILE + 8, y: e.y * TILE + 10, big: e.big, free: e.free }))
+  const spots: { kind: 'pot' | 'chest'; x: number; y: number; big?: boolean; free?: boolean; holdsKey?: boolean }[] = map.entities
+    .filter((e) => e.kind === 'pot' || e.kind === 'chest')
+    .map((e) => ({ kind: e.kind as 'pot' | 'chest', x: e.x * TILE + 8, y: e.y * TILE + 10, big: e.big, free: e.free, holdsKey: e.holdsKey }))
   // review 2 B10: the boss floor gets a few pots of its own
   if (map === hand && !test) spots.push(...bossFloorPots(start), ...bossFloorSupplies(start))
   things = spots.map((t, i) => {
@@ -2054,6 +2192,8 @@ function applySnap(raw: Snap) {
     sl?: [number, number][]
     gl?: number
     fp?: [number, number, number, number][]
+    pz?: [number, number, number] | 0
+    ky?: number
   }
   if (!map || !run || s.f !== run.floor) return
   snapsUsed++
@@ -2132,7 +2272,25 @@ function applySnap(raw: Snap) {
   s.tr.forEach(([t, cd, used], i) => {
     if (traps[i]) Object.assign(traps[i], { t, cd, used: !!used })
   })
-  things = s.th.map(([chest, open, big, x, y], i) => ({ kind: chest ? ('chest' as const) : ('pot' as const), free: chest === 2, open: !!open, big: !!big, x, y, key: String(i) }))
+  things = s.th.map(([chest, open, big, x, y], i) => ({ kind: chest ? ('chest' as const) : ('pot' as const), free: chest === 2, holdsKey: chest === 3, open: !!open, big: !!big, x, y, key: String(i) }))
+  // the cage: who is in it, and its calm moment played here from its start
+  if (prison && s.pz) {
+    const [dex, st, level] = s.pz
+    if (dex && dex !== prison.dex) {
+      prison.dex = dex
+      loadSp(dex)
+    }
+    prison.level = level
+    if (st === 1 && prison.state === 0) prison.t = 0
+    if (st > prison.state) prison.state = st as Prison['state']
+  }
+  const key = !!s.ky
+  if (key && !hasKey) {
+    const me = actors.get(guestLeadId)
+    const chest = things.find((t) => t.holdsKey)
+    toast(keyLine(!!me && !!chest && dist(me, chest) < 24), false, 4200)
+  }
+  hasKey = key
   bossDown = !!s.bd
   run.items = s.it
   shake = Math.max(shake, s.sh)
@@ -2170,6 +2328,7 @@ function guestUpdate(dt: number) {
   }
   for (const r of rings) r.t += dt
   for (const p of pops) p.t += dt
+  tickPrison(dt)
   if (actors.get(guestLeadId)?.dead) switchGuestLead()
   const me = actors.get(guestLeadId)
   if (state !== 'play' || !me || me.dead) {
@@ -2431,6 +2590,26 @@ function drawThing(g: CanvasRenderingContext2D, th: Thing, cx: number, cy: numbe
     g.fillRect(x - 2, y - 10, 4, 2)
     return
   }
+  if (th.holdsKey) {
+    // the iron chest that holds the cage's key: grey steel, dark bands, a brass lock
+    g.fillStyle = '#262c38'
+    g.fillRect(x - 6, y - 10, 12, 10)
+    g.fillStyle = th.open ? '#3c4454' : '#8a96ac'
+    g.fillRect(x - 5, y - (th.open ? 6 : 9), 10, th.open ? 5 : 8)
+    if (!th.open) {
+      g.fillStyle = '#c0cce0'
+      g.fillRect(x - 5, y - 9, 10, 1)
+      g.fillStyle = '#4c566c'
+      g.fillRect(x - 5, y - 6, 10, 1)
+      g.fillRect(x - 3, y - 9, 1, 8)
+      g.fillRect(x + 2, y - 9, 1, 8)
+      g.fillStyle = '#f8d060'
+      g.fillRect(x - 1, y - 6, 2, 2)
+      g.fillStyle = '#6a4410'
+      g.fillRect(x - 1, y - 5, 1, 1)
+    }
+    return
+  }
   if (th.free) {
     // a supply crate: plain wood with two rope bands
     g.fillStyle = '#3a2410'
@@ -2452,9 +2631,157 @@ function drawThing(g: CanvasRenderingContext2D, th: Thing, cx: number, cy: numbe
   g.fillStyle = th.open ? '#2a1a0c' : '#f8d060'
   g.fillRect(x - 1, y - 6, 2, 2)
 }
+/** How far a Pokémon's body reaches from its foot (left, right, top), from its first Idle frame. */
+const bodyBoxes = new Map<number, { l: number; r: number; t: number }>()
+function bodyBox(dex: number, a: Species['anims']['Idle']) {
+  const known = bodyBoxes.get(dex)
+  if (known) return known
+  const c = document.createElement('canvas')
+  c.width = a.w
+  c.height = a.h
+  const g = c.getContext('2d', { willReadFrequently: true })!
+  drawFrame(g, a, 0, 0, a.ax, a.ay)
+  const d = g.getImageData(0, 0, a.w, a.h).data
+  let x0 = a.w
+  let x1 = -1
+  let y0 = a.h
+  for (let y = 0; y < a.h; y++)
+    for (let x = 0; x < a.w; x++)
+      if (d[(y * a.w + x) * 4 + 3] > 40) {
+        x0 = Math.min(x0, x)
+        x1 = Math.max(x1, x)
+        y0 = Math.min(y0, y)
+      }
+  if (x1 < 0) return { l: -8, r: 8, t: -16 } // not decoded yet: try again next frame
+  const b = { l: x0 - a.ax, r: x1 + 1 - a.ax, t: y0 - a.ay }
+  bodyBoxes.set(dex, b)
+  return b
+}
+const ease = (k: number) => {
+  const c = Math.max(0, Math.min(1, k))
+  return c * c * (3 - 2 * c)
+}
+/**
+ * The caged Pokémon (2026-11-30): iron bars on a stone slab in the caves, lashed poles outdoors,
+ * in the theme's own tones with a brass lock. It never fights. Freed, the bars slide up into the
+ * top beam, it hops, then fades away toward the island with a few slow sparkles.
+ */
+function drawPrison(g: CanvasRenderingContext2D, p: Prison, cx: number, cy: number) {
+  const C = cageTones(map.theme)
+  const sp = species.get(p.dex)
+  const px = Math.round(p.x - cx)
+  const py = Math.round(p.y - cy)
+  const box = sp ? bodyBox(p.dex, sp.anims.Idle) : { l: -8, r: 8, t: -16 }
+  // a box seen from above and in front: the front face, with the back face and the roof 5 px higher
+  const hw = Math.max(9, Math.min(20, Math.max(-box.l, box.r) + 3))
+  const W = 2 * hw
+  const L = px - hw
+  const R = px + hw
+  const D = 5
+  const Fb = py + 3 // the front face's bottom
+  const Ft = Fb - Math.max(18, Math.min(44, -box.t + 7)) // and its top
+  const Bt = Ft - D
+  const Bb = Fb - D
+  const k = p.state === 0 ? 0 : p.state === 2 ? 1 : ease(p.t / 0.6) // the front bars sliding up
+  const rect = (c: string, x: number, y: number, w: number, h: number) => {
+    g.fillStyle = c
+    g.fillRect(x, y, w, h)
+  }
+  // the floor of the cage: a stone slab, or planks outdoors, with its front edge
+  rect(C.base[2], L - 2, Bb - 1, W + 4, Fb - Bb + 6)
+  rect(C.base[1], L - 1, Bb, W + 2, Fb - Bb + 2)
+  if (C.wood) for (let x = L + 4; x < R - 1; x += 6) rect(C.base[2], x, Bb, 1, Fb - Bb + 2)
+  rect(C.base[0], L - 1, Fb + 2, W + 2, 1)
+  rect(C.base[1], L - 1, Fb + 3, W + 2, 1)
+  // the back face in shade: its beam, posts and bars, seen between the front bars
+  rect(C.bar[2], L, Bt, W, 2)
+  for (const x of [L, R - 1]) rect(C.bar[2], x, Bt, 1, Bb - Bt)
+  for (let x = L + 4; x < R - 2; x += 5) rect(C.bar[2], x, Bt + 2, 1, Bb - Bt - 2)
+  // the Pokémon: it watches whoever comes near, hops when the cage opens, then fades away
+  const me = viewTarget()
+  if (sp && p.state !== 2) {
+    const A = sp.anims
+    const near = me && dist(me, p) < 90
+    const dir = near ? dirFrom(me!.x - p.x, me!.y - p.y) : 0
+    // two small hops of its own (PMD's Hop leaps far too high for a cage), then it rises and fades
+    const hop = p.state === 1 && p.t > 0.6 && p.t < 1.4 ? Math.round(Math.abs(Math.sin(((p.t - 0.6) / 0.8) * Math.PI * 2)) * 3) : 0
+    const anim = A.Idle
+    const f = frameAt(anim, time + p.x * 0.01)
+    const lift = p.state === 1 ? hop + Math.round(ease((p.t - 1.3) / 1.5) * 6) : 0
+    const alpha = p.state === 1 ? 1 - ease((p.t - 1.3) / 1.5) : 1
+    g.globalAlpha = alpha
+    ng.globalAlpha = alpha
+    g.fillStyle = 'rgba(0,0,0,0.3)'
+    g.fillRect(px - 6, py - 1, 12, 2)
+    drawFrame(g, anim, f, dir, px, py - lift)
+    drawFrame(ng, { ...anim, img: normalMapFor(anim.img) as unknown as HTMLImageElement }, f, dir, px, py - lift)
+    g.globalAlpha = 1
+    ng.globalAlpha = 1
+  }
+  // the roof: bars running back from the front beam
+  rect(C.bar[2], L - 2, Bt - 1, W + 4, D + 1)
+  rect(C.bar[1], L - 1, Bt, W + 2, D)
+  for (let x = L + 2; x < R - 2; x += 5) rect(C.bar[0], x, Bt, 1, D)
+  // the front bars (sliding up into the beam as it opens), between the top beam and the bottom rail
+  const barTop = Ft + 3
+  const barBottom = Math.round(Fb - 2 - (Fb - 2 - barTop) * k)
+  if (barBottom > barTop)
+    for (let x = L + 2; x < R - 2; x += 5) {
+      rect(C.bar[0], x, barTop, 1, barBottom - barTop)
+      rect(C.bar[1], x + 1, barTop, 1, barBottom - barTop)
+      if (k > 0) rect(C.bar[2], x, barBottom - 1, 2, 1)
+    }
+  rect(C.bar[2], L - 2, Ft - 1, W + 4, 4)
+  rect(C.bar[0], L - 1, Ft, W + 2, 1)
+  rect(C.bar[1], L - 1, Ft + 1, W + 2, 1)
+  rect(C.bar[2], L - 2, Fb - 2, W + 4, 4)
+  rect(C.bar[0], L - 1, Fb - 1, W + 2, 1)
+  rect(C.bar[1], L - 1, Fb, W + 2, 1)
+  // the front corner posts, from the roof to the slab
+  for (const x of [L - 1, R - 1]) {
+    rect(C.bar[2], x - 1, Bt - 1, 4, Fb - Bt + 3)
+    rect(C.bar[0], x, Bt, 1, Fb - Bt + 1)
+    rect(C.bar[1], x + 1, Bt, 1, Fb - Bt + 1)
+  }
+  if (C.snow) {
+    rect(C.snow, L - 2, Bt - 2, W + 4, 2)
+    for (let x = L + 1; x < R - 1; x += 7) rect(C.snow, x, Bt, 2, 1)
+  }
+  if (C.rope)
+    for (const x of [L - 1, R - 1])
+      for (const y of [Ft, Fb - 1]) {
+        rect(C.rope[1], x - 1, y, 4, 2)
+        rect(C.rope[0], x - 1, y, 4, 1)
+      }
+  // the brass padlock hanging on the bottom rail, dropping away as it opens
+  if (p.state === 0 || (p.state === 1 && p.t < 0.45)) {
+    const drop = p.state === 1 ? Math.round(ease(p.t / 0.45) * 5) : 0
+    g.globalAlpha = p.state === 1 ? 1 - ease(p.t / 0.45) : 1
+    const lx = px - 2
+    const ly = Fb - 3 + drop
+    rect('#6a4410', lx + 1, ly - 2, 3, 1)
+    rect('#6a4410', lx + 1, ly - 1, 1, 1)
+    rect('#6a4410', lx + 3, ly - 1, 1, 1)
+    rect('#6a4410', lx, ly, 5, 5)
+    rect('#f8d060', lx + 1, ly + 1, 3, 3)
+    rect('#c89838', lx + 1, ly + 3, 3, 1)
+    rect('#6a4410', lx + 2, ly + 2, 1, 2)
+    g.globalAlpha = 1
+  }
+  // a few slow sparkles rising as it leaves
+  if (p.state === 1)
+    for (let i = 0; i < 7; i++) {
+      const ph = (p.t - 1.1 - i * 0.16) / 1.3
+      if (ph <= 0 || ph >= 1) continue
+      g.globalAlpha = 1 - ph
+      rect(i % 2 ? '#fff4c8' : '#f8f8f8', Math.round(px + Math.sin(i * 2.3) * (hw - 3)), Math.round(py - 10 - Math.cos(i * 1.7) * 6 - ph * 16), 1, 1)
+      g.globalAlpha = 1
+    }
+}
 function render() {
   const me = viewTarget()
   if (!me || !baked) return
+  minimap()
   const sx = shake > 0 ? Math.round((Math.random() - 0.5) * 4) : 0
   const sy = shake > 0 ? Math.round((Math.random() - 0.5) * 3) : 0
   const cx = Math.round(Math.max(0, Math.min(map.w * TILE - VW, me.x - VW / 2))) + sx
@@ -2493,6 +2820,8 @@ function render() {
       },
     })
   }
+  const pz = prison
+  if (pz && pz.x > cx - 40 && pz.x < cx + VW + 40 && pz.y > cy - 20 && pz.y < cy + VH + 60) items.push({ y: pz.y, draw: () => drawPrison(fg, pz, cx, cy) })
   for (const t of baked.tall) {
     const x = Math.round(t.x - cx)
     const y = Math.round(t.y - cy)
@@ -2522,6 +2851,12 @@ function render() {
   const lights: Light[] = []
   for (const l of baked.lights) if (l.x > cx - l.r && l.x < cx + VW + l.r && l.y > cy - l.r && l.y < cy + VH + l.r) lights.push({ ...l, r: l.r * fog, x: l.x - cx, y: l.y - cy, power: l.power * (0.94 + 0.06 * Math.sin(time * 3 + l.x)) })
   if (shrine && !shrine.used) lights.push({ x: shrine.x - cx, y: shrine.y - cy - 10, z: 14, r: 34, color: [0.75, 1, 0.85], power: 1.1 })
+  // the cage opening: a soft warm light, half a second to rise and two to settle
+  if (prison?.state === 1) {
+    const t = prison.t
+    const k = t < 0.5 ? ease(t / 0.5) : 1 - ease((t - 0.5) / 2.3)
+    if (k > 0) lights.push({ x: prison.x - cx, y: prison.y - cy - 12, z: 16, r: 64, color: [1, 0.94, 0.8], power: 1.5 * k })
+  }
   // only the lantern and fire light a dark room
   const own: Light[] = [{ x: me.x - cx, y: me.y - cy - 10, z: 22, r: (110 + 36 * gk) * (fog < 1 ? 0.65 : 1), color: [1, 0.93, 0.82], power: 1.25 + 0.35 * gk }]
   for (const a of [...party, ...foes]) if (!a.dead && a.types.includes('fire')) own.push({ x: a.x - cx, y: a.y - cy - 8, z: 12, r: 40, color: [1, 0.6, 0.3], power: 1.1 })
@@ -2707,6 +3042,11 @@ function floorHints() {
   if (map === hand && !isExplore()) hint('boss', `${bossName()} is ahead. Watch for its warnings and save your berries for the fight.`)
 }
 const hpClass = (p: number) => (p > 0.5 ? '' : p > 0.2 ? 'mid' : 'low')
+/** A small brass key for the items box, pixel for pixel, ringed in its darkest tone. */
+const KEY_ICON =
+  '<svg class="dg-key-icon" viewBox="0 0 9 5" width="9" height="5" shape-rendering="crispEdges" aria-hidden="true">' +
+  '<path fill="#6a4410" d="M1 0h3v1H1zM0 1h9v3H0zM1 4h3v1H1zM6 4h3v1H6z"/>' +
+  '<path fill="#f8d060" d="M1 1h3v3H1zM4 2h4v1H4z"/><path fill="#c89838" d="M7 3h1v1H7zM1 3h3v1H1z"/><path fill="#6a4410" d="M2 2h1v1H2z"/></svg>'
 let hudKey = ''
 function renderHud() {
   const me = party[lead]
@@ -2716,7 +3056,7 @@ function renderHud() {
   // move 1 is named for the type it would really use on the nearest awake enemy
   const near = nearest(me, foes.filter((f) => f.awake), 120)
   const t1 = near ? bestType(me, near) : (me.types[0] ?? 'normal')
-  const key = party.map((p) => `${Math.round(p.hp)}:${p.dead}`).join() + `|${lead}|${boss?.hp}:${boss?.awake}|${Math.ceil(me.cdA * 4)}:${Math.ceil(me.cdB * 4)}|${it.oran}${it.sitrus}${it.seed}${it.elixir}|${run.floor}|${t1}|${party.length}`
+  const key = party.map((p) => `${Math.round(p.hp)}:${p.dead}`).join() + `|${lead}|${boss?.hp}:${boss?.awake}|${Math.ceil(me.cdA * 4)}:${Math.ceil(me.cdB * 4)}|${it.oran}${it.sitrus}${it.seed}${it.elixir}|${run.floor}|${t1}|${party.length}|${hasKey}`
   if (key === hudKey) return
   hudKey = key
   const t = me.types[0] ?? 'normal'
@@ -2736,8 +3076,252 @@ function renderHud() {
     move('1', 'Attack', 'normal', 0, 1) + move('2', STRONG[t1] ?? 'Body Slam', t1, me.cdA, SPECIAL_A_CD) + move('3', BURST[t] ?? 'Hyper Voice', t, me.cdB, SPECIAL_B_CD)
   const mod = map.modifier ? `<p class="dg-dim">${{ fog: 'Fog', flooded: 'Flooded', restless: 'Restless', echo: 'Echo', rich: 'Rich' }[map.modifier]}</p>` : ''
   hud.querySelector('.dg-floor')!.innerHTML = `<p>${isExplore() ? (map === hand ? 'The heart' : `Clearing ${run.floor}`) : map === hand ? 'Boss floor' : `B${run.floor}`}</p>${mod}`
-  hud.querySelector('.dg-items')!.innerHTML = `<p><b>Q</b> Berries ${it.oran}${it.sitrus ? ` +${it.sitrus}` : ''}</p><p><b>E</b> Elixirs ${it.elixir}</p><p class="dg-dim">Seeds ${it.seed}</p>`
+  // the cage's key, while the room holds it (it never leaves this floor)
+  const keyRow = hasKey ? `<p class="dg-key">${KEY_ICON}Cage key</p>` : ''
+  hud.querySelector('.dg-items')!.innerHTML = `<p><b>Q</b> Berries ${it.oran}${it.sitrus ? ` +${it.sitrus}` : ''}</p><p><b>E</b> Elixirs ${it.elixir}</p><p class="dg-dim">Seeds ${it.seed}</p>${keyRow}`
 }
+// ---------- the minimap ----------
+/**
+ * The minimap (2026-11-30, Paul: "very simplified map outline, with indicators of items/pokemon,
+ * also should have it be revealed as you go"). A small navy panel in the bottom-right corner shows
+ * the floor's outline, filled in only where your own Pokémon have seen: a flood out to a few tiles
+ * from each of them through open ground (never through rock), and the whole room once one walks
+ * into it. It marks your party (your lead in gold), friends' Pokémon, the stairs, unopened pots,
+ * chests and crates, the cage and its iron chest, and enemies only while you can see them. M makes
+ * it big, then hides it, then brings it back; a click on it switches between small and big. A guest
+ * reveals from its own Pokémon. The fog isn't saved: a continued run sees each floor afresh.
+ */
+type MiniMode = 'corner' | 'big' | 'off'
+const MINI_KEY = 'island-dungeon-minimap'
+let miniMode: MiniMode = 'corner'
+try {
+  const m = localStorage.getItem(MINI_KEY)
+  if (m === 'corner' || m === 'big' || m === 'off') miniMode = m
+} catch {}
+const mini = document.createElement('canvas')
+mini.className = 'dg-mini'
+mini.hidden = true
+const mg = mini.getContext('2d')!
+const terrain = document.createElement('canvas') // the seen outline, redrawn only when more is seen
+const tg = terrain.getContext('2d')!
+let explored = new Uint8Array(0) // tiles ever seen on this floor
+let seenNow = new Uint8Array(0) // tiles in sight right now
+let floodSeen = new Uint8Array(0)
+let fogMap: DungeonMap | null = null
+let fogBox = { x0: 0, y0: 0, w: 1, h: 1 } // the part of the floor worth showing, in tiles
+let fogRooms: { x: number; y: number; w: number; h: number }[] = []
+let fogCount = 0
+let fogDrawn = ''
+let miniHinted = false
+/** FireRed HUD tones; every mark is ringed in the darkest tone of its own colour. */
+const MINI = {
+  floor: '#8cbce8',
+  edge: '#2c4c70',
+  water: '#4a78b8',
+  lava: '#d0683a',
+  lead: ['#f8d060', '#a06820'],
+  mine: ['#f8f8f8', '#2c4c70'],
+  friend: ['#a8e8a0', '#2c6830'],
+  foe: ['#f05040', '#781810'],
+  pot: ['#e0a060', '#6a3a14'],
+  chest: ['#d88a40', '#5a3010'],
+  crate: ['#dcc088', '#5a4020'],
+  key: ['#c0cce0', '#262c38'],
+  stairs: ['#f8f8f8', '#0e1628'],
+} as const
+const seeThrough = (t: number) => walkableTile(t) || t === T.Water
+/** How far your Pokémon see, in tiles: further in daylight, less in fog. */
+const seeR = () => (OUTDOOR[map.theme] ? 10 : map.modifier === 'fog' ? 6 : 8)
+/** Is this point in sight of your own Pokémon right now? */
+function seenAt(x: number, y: number) {
+  if (fogMap !== map) return false
+  const tx = Math.floor(x / TILE)
+  const ty = Math.floor(y / TILE)
+  return tx >= 0 && ty >= 0 && tx < map.w && ty < map.h && seenNow[ty * map.w + tx] === 1
+}
+function resetFog() {
+  fogMap = map
+  const n = map.w * map.h
+  explored = new Uint8Array(n)
+  seenNow = new Uint8Array(n)
+  floodSeen = new Uint8Array(n)
+  fogCount = 0
+  fogDrawn = ''
+  let x0 = map.w
+  let y0 = map.h
+  let x1 = -1
+  let y1 = -1
+  for (let y = 0; y < map.h; y++)
+    for (let x = 0; x < map.w; x++)
+      if (seeThrough(baked.at(x, y))) {
+        x0 = Math.min(x0, x)
+        y0 = Math.min(y0, y)
+        x1 = Math.max(x1, x)
+        y1 = Math.max(y1, y)
+      }
+  // one tile of rock all round, for the outline
+  const bx0 = Math.max(0, x0 - 1)
+  const by0 = Math.max(0, y0 - 1)
+  fogBox = { x0: bx0, y0: by0, w: Math.max(1, Math.min(map.w, x1 + 2) - bx0), h: Math.max(1, Math.min(map.h, y1 + 2) - by0) }
+  // rooms and caverns, not corridors (two tiles wide)
+  fogRooms = map.pieces.filter((p) => (p.type === 'room' || p.type === 'cavern') && p.w >= 3 && p.h >= 3).map(({ x, y, w, h }) => ({ x, y, w, h }))
+}
+function see(i: number) {
+  seenNow[i] = 1
+  if (!explored[i]) {
+    explored[i] = 1
+    fogCount++
+  }
+}
+/** What your own Pokémon see now, added to what they have seen. */
+function reveal() {
+  seenNow.fill(0)
+  const w = map.w
+  const R = seeR()
+  const eyes = party.filter((p) => !p.dead && isMine(p))
+  const vt = viewTarget()
+  if (vt && !eyes.includes(vt)) eyes.push(vt)
+  for (const e of eyes) {
+    const ex = Math.floor(e.x / TILE)
+    const ey = Math.floor(e.y / TILE)
+    if (ex < 0 || ey < 0 || ex >= w || ey >= map.h) continue
+    for (const r of fogRooms)
+      if (ex >= r.x && ex < r.x + r.w && ey >= r.y && ey < r.y + r.h)
+        for (let y = r.y; y < r.y + r.h; y++) for (let x = r.x; x < r.x + r.w; x++) if (seeThrough(baked.at(x, y))) see(y * w + x)
+    floodSeen.fill(0)
+    const q = [ey * w + ex]
+    floodSeen[q[0]] = 1
+    for (let i = 0; i < q.length; i++) {
+      const c = q[i]
+      see(c)
+      const cx = c % w
+      const cy = (c - cx) / w
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const nx = cx + dx
+        const ny = cy + dy
+        if (nx < 0 || ny < 0 || nx >= w || ny >= map.h) continue
+        const n = ny * w + nx
+        if (floodSeen[n] || !seeThrough(baked.at(nx, ny)) || (nx - ex) ** 2 + (ny - ey) ** 2 > R * R) continue
+        floodSeen[n] = 1
+        q.push(n)
+      }
+    }
+  }
+}
+/** The seen ground: a pale fill, water and lava in their colours, and a dark line where it meets rock. */
+function drawTerrain(P: number) {
+  const { x0, y0, w, h } = fogBox
+  terrain.width = w * P
+  terrain.height = h * P
+  tg.clearRect(0, 0, terrain.width, terrain.height)
+  const lava = map.theme === 'volcano'
+  for (let y = y0; y < y0 + h; y++)
+    for (let x = x0; x < x0 + w; x++) {
+      const i = y * map.w + x
+      if (!explored[i]) continue
+      const t = baked.at(x, y)
+      if (!seeThrough(t)) continue
+      tg.fillStyle = t === T.Water ? (lava ? MINI.lava : MINI.water) : MINI.floor
+      tg.fillRect((x - x0) * P, (y - y0) * P, P, P)
+    }
+  tg.fillStyle = MINI.edge
+  for (let y = y0; y < y0 + h; y++)
+    for (let x = x0; x < x0 + w; x++) {
+      if (!explored[y * map.w + x] || !seeThrough(baked.at(x, y))) continue
+      const X = (x - x0) * P
+      const Y = (y - y0) * P
+      for (let dy = -1; dy <= 1; dy++)
+        for (let dx = -1; dx <= 1; dx++) {
+          if ((!dx && !dy) || seeThrough(baked.at(x + dx, y + dy))) continue
+          const lx = dx < 0 ? X - 1 : dx > 0 ? X + P : X
+          const ly = dy < 0 ? Y - 1 : dy > 0 ? Y + P : Y
+          tg.fillRect(lx, ly, dx ? 1 : P, dy ? 1 : P)
+        }
+    }
+}
+/** Reveal, then draw the minimap (about ten times a second). */
+function minimap() {
+  if (!baked || !map) return
+  if (fogMap !== map) resetFog()
+  const now = performance.now()
+  if (miniAt >= 0 && now - miniAt < 100) return
+  miniAt = now
+  if (state === 'play' || state === 'paused') reveal()
+  if (!miniHinted && fogCount > 160) {
+    miniHinted = true
+    hint('map', 'The map in the corner fills in as you explore. Press M to make it bigger or hide it.')
+  }
+  mini.hidden = miniMode === 'off' || !(state === 'play' || state === 'paused')
+  mini.classList.toggle('big', miniMode === 'big')
+  if (mini.hidden) return
+  const small = hudW < 480
+  const P = miniMode === 'big' ? (small ? 2 : 4) : small ? 1 : 2
+  // in a very small window the move strip spans the bottom, so the map sits just above it
+  const strip = hud.querySelector<HTMLElement>('.dg-moves')
+  mini.style.bottom = small && miniMode === 'corner' && strip ? `${strip.offsetHeight + 10}px` : ''
+  const sig = `${fogCount}:${P}:${map.id}`
+  if (sig !== fogDrawn) {
+    fogDrawn = sig
+    drawTerrain(P)
+    mini.width = terrain.width
+    mini.height = terrain.height
+    mini.style.width = `${mini.width}px`
+    mini.style.height = `${mini.height}px`
+  }
+  mg.clearRect(0, 0, mini.width, mini.height)
+  mg.drawImage(terrain, 0, 0)
+  const z = P >= 4 ? 2 : 1 // marks grow with the big map
+  const tile = (x: number, y: number) => {
+    const tx = Math.floor(x / TILE)
+    const ty = Math.floor(y / TILE)
+    return tx >= 0 && ty >= 0 && tx < map.w && ty < map.h ? ty * map.w + tx : -1
+  }
+  const known = (x: number, y: number) => explored[tile(x, y)] === 1
+  /** A mark of w×h (times z) centred on a world point, ringed in its darkest tone. */
+  const mark = (x: number, y: number, w: number, h: number, [fill, ring]: readonly [string, string]) => {
+    const W = w * z
+    const H = h * z
+    const mx = Math.round((x / TILE - fogBox.x0) * P - W / 2)
+    const my = Math.round((y / TILE - fogBox.y0) * P - H / 2)
+    mg.fillStyle = ring
+    mg.fillRect(mx - 1, my - 1, W + 2, H + 2)
+    mg.fillStyle = fill
+    mg.fillRect(mx, my, W, H)
+    return { mx, my }
+  }
+  // the stairs (the way out on the last floor): a little flight of steps
+  if (exit && known(exit.x, exit.y)) {
+    const { mx, my } = mark(exit.x, exit.y, 4, 4, ['#202c48', MINI.stairs[1]])
+    mg.fillStyle = MINI.stairs[0]
+    for (let r = 0; r < 4; r++) mg.fillRect(mx + (3 - r) * z, my + r * z, (r + 1) * z, z)
+  }
+  for (const th of things) {
+    if (th.open || !known(th.x, th.y - 4)) continue
+    if (th.kind === 'pot') mark(th.x, th.y - 4, 2, 2, MINI.pot)
+    else mark(th.x, th.y - 4, th.big ? 4 : 3, th.big ? 3 : 2, th.holdsKey ? MINI.key : th.free ? MINI.crate : MINI.chest)
+  }
+  // the cage: grey bars round a pink captive, until it has gone home
+  if (prison && prison.state !== 2 && known(prison.x, prison.y - 4)) {
+    const { mx, my } = mark(prison.x, prison.y - 4, 3, 3, ['#c0cce0', '#262c38'])
+    mg.fillStyle = '#f890b8'
+    mg.fillRect(mx + z, my + z, z, 2 * z)
+  }
+  for (const f of foes) if (!f.dead && f.hide <= 0 && seenAt(f.x, f.y - 4)) mark(f.x, f.y - 4, 2, 2, MINI.foe)
+  const me = party[lead]
+  for (const p of party) if (!p.dead && p !== me) mark(p.x, p.y - 4, 2, 2, isMine(p) ? MINI.mine : MINI.friend)
+  if (me && !me.dead) mark(me.x, me.y - 4, 3, 3, MINI.lead)
+}
+/** M: small, big, hidden, and back. A click on the map switches between small and big. */
+function cycleMini(toggle = false) {
+  miniMode = toggle ? (miniMode === 'big' ? 'corner' : 'big') : miniMode === 'corner' ? 'big' : miniMode === 'big' ? 'off' : 'corner'
+  try {
+    localStorage.setItem(MINI_KEY, miniMode)
+  } catch {}
+  miniAt = -1
+  minimap()
+}
+mini.addEventListener('click', () => cycleMini(true))
+
 function message(html: string, buttons: { label: string; gold?: boolean; run: () => void }[]) {
   const el = document.createElement('div')
   el.className = 'dg-panel dg-msg'
@@ -2792,6 +3376,12 @@ function end(win: boolean) {
     return
   }
   const boss = foes.find((f) => f.boss)
+  // a clear with a friend counts toward Victini's wish on the Friend Island (2026-11-30)
+  if (!test && (mode === 'guest' || (mode === 'host' && guests.size > 0))) {
+    latest()
+    game.friendIsland.coop++
+    game.persist()
+  }
   let text = isExplore() ? `<p>You explored ${hand.name}!</p>` : `<p>You cleared ${hand.name}!</p>`
   const g = run.gate
   if (g && latest().island === g && !game.save.guardians.includes(g)) {
@@ -2860,6 +3450,7 @@ addEventListener('keydown', (e) => {
   if (state !== 'play') return
   const me = party[lead]
   if (k === 'escape') return pause()
+  if (k === 'm' && !e.repeat) return cycleMini()
   // Tab switches among your own Pokémon only (review 2 D5: never a friend's)
   if (k === 'tab') {
     if (mode === 'guest') switchGuestLead()
@@ -2987,7 +3578,7 @@ async function boot() {
   game = new Game((roster as { species: Roster }).species)
   // the island's Sounds and Music settings; down here the music is FSM Team's "Above the Clouds"
   // (2026-11-19, Paul). It plays while this tab is in view, and the island tab goes quiet meanwhile.
-  initAudio({ sounds: () => game.save.settings.sound !== false, music: () => game.save.settings.music !== false, volume: () => game.save.settings.volume ?? 1 })
+  initAudio({ sounds: () => game.save.settings.sound !== false, music: () => game.save.settings.music !== false, volume: () => (game.save.settings.muted ? 0 : game.save.settings.volume ?? 1) })
   musicTrack('dungeon')
   syncDungeonMusic()
   setInterval(syncDungeonMusic, 1000)
@@ -3020,6 +3611,7 @@ async function boot() {
   team.forEach((m, i) => (party[i].monId = m.id))
   hud.innerHTML = `<div class="dg-party"></div><div class="dg-panel dg-boss" hidden></div><div class="dg-moves"></div><div class="dg-panel dg-toast"></div>
     <div class="dg-floor" hidden></div><div class="dg-panel dg-items"></div>`
+  hud.prepend(mini) // under every panel and message
 
   let saved: Run | null = null
   try {
@@ -3030,6 +3622,10 @@ async function boot() {
   const fresh = (): Run => ({ dungeon: id, gate, floor: 1, seed: Math.floor(Math.random() * 1e9), charged: false, items: { oran: 0, sitrus: 0, seed: 0, elixir: 0 }, hp: {}, found: [], opened: [], brought: 0 })
   const start = async (r: Run) => {
     run = r
+    // a caged Pokémon: `prisoner=1` (or a dex number) in the address puts one on this floor, for testing
+    if (params.has('prisoner') && !test && !run.freed && run.floor < FLOORS) run.prison = run.floor
+    if (run.prison && !run.prisonDex) run.prisonDex = pickPrisonDex()
+    if (!run.prisonDex) run.prison = 0
     for (const p of party) {
       const f = p.monId ? run.hp[p.monId] : undefined
       if (f !== undefined) {
@@ -3049,7 +3645,7 @@ async function boot() {
     floorHints()
     // co-op: tell each guest the seed and which Pokémon are theirs (their lead first)
     if (mode === 'host')
-      for (const [peer, g] of guests) net?.sendStart({ dungeon: id, gate, seed: run.seed, floor: run.floor, mine: g.actors.filter((a) => party.includes(a)).map((a) => a.id) }, peer)
+      for (const [peer, g] of guests) net?.sendStart({ dungeon: id, gate, seed: run.seed, floor: run.floor, mine: g.actors.filter((a) => party.includes(a)).map((a) => a.id), prison: run.prison }, peer)
   }
   // a cleared run whose special Pokémon is still waiting for its throw (a run on the deep floors
   // continues first; older saves from the boss floor have no `over`)
@@ -3095,6 +3691,7 @@ async function boot() {
       coopGuests = guests.size
       const r = fresh()
       r.charged = true
+      rollPrison(r)
       if (kept) {
         r.brought = kept.brought ?? 0
         r.items.oran = r.brought
@@ -3177,13 +3774,19 @@ function friendMenu(id: string) {
       run: () => {
         message('<p>Type the room code your friend sees.</p><input class="dg-code" maxlength="4" autocomplete="off" spellcheck="false" />', [
           { label: 'Join', gold: true, run: () => {
-            const code = (document.querySelector<HTMLInputElement>('.dg-code')?.value ?? '').trim().toUpperCase()
+            // read the box we kept: the panel is already gone by the time a button runs (Paul, 2026-11-30)
+            const code = input.value.trim().toUpperCase()
             if (/^[A-HJKMNP-Z2-9]{4}$/.test(code)) location.href = `${location.pathname}?room=${code}`
             else message('<p>Room codes have four letters or numbers, like the one your friend sees.</p>', [{ label: 'Try again', gold: true, run: () => friendMenu(id) }])
           } },
           { label: 'Back', run: back },
         ])
-        setTimeout(() => document.querySelector<HTMLInputElement>('.dg-code')?.focus(), 30)
+        const input = document.querySelector<HTMLInputElement>('.dg-code')!
+        input.addEventListener('keydown', (e) => {
+          e.stopPropagation() // letters and Enter belong to the box, not the game
+          if (e.key === 'Enter') input.closest('.dg-msg')?.querySelector<HTMLElement>('.dg-btn.gold')?.click()
+        })
+        input.focus()
       },
     },
     { label: 'Back', run: back },
@@ -3208,14 +3811,56 @@ function hostLobby(id: string, intro: string, enterButtons: { label: string; gol
     const who = [...guests.values()].map((g) => g.team.map((m) => `${m.name} (Lv${m.level})`).join(' and '))
     const waiting = `<p class="dg-dim">Room <b class="dg-room">${roomCode}</b>. ${guests.size < MAX_GUESTS ? 'More friends can still join.' : 'The room is full.'}</p>`
     if (guests.size) {
-      message(`${intro}<p>${guests.size === 1 ? 'A friend' : `${guests.size} friends`} joined: ${who.join(', ')}.</p>${waiting}`, [...enterButtons, { label: 'Back', run: home }])
+      message(`${intro}<p>${guests.size === 1 ? 'A friend' : `${guests.size} friends`} joined: ${who.join(', ')}.</p>${waiting}${inviteList()}`, [...enterButtons, { label: 'Back', run: home }])
       wire()
     } else
-      message(`<p>Room <b class="dg-room">${roomCode}</b></p><p class="dg-dim">Ask a friend to open a dungeon door, choose Play with a friend, then Join a room, and type ${roomCode}. Or invite them from your Friends list.</p><p class="dg-dim">Waiting for them…</p>`, [
+      message(`<p>Room <b class="dg-room">${roomCode}</b></p><p class="dg-dim">${invitees?.length ? 'Invite a friend below, or tell them' : 'Tell a friend'} to choose With a friend at a dungeon door, then Join a room, and type ${roomCode}.</p>${inviteList()}<p class="dg-dim">Waiting for them…</p>`, [
         { label: 'Play alone', run: solo },
         { label: 'Back to the island', run: home },
       ])
+    wireInvites()
   }
+  // friends to invite from this screen (Paul, 2026-11-30): the online half loads only when a room is hosted
+  type Invitee = { id: string; name: string; studying: boolean; sent?: string }
+  let invitees: Invitee[] | null = null
+  let inviteNote = ''
+  const inviteList = () => {
+    if (guests.size >= MAX_GUESTS) return ''
+    if (invitees === null) return '<p class="dg-dim dg-inv-note">Looking for your friends…</p>'
+    if (!invitees.length) return inviteNote ? `<p class="dg-dim dg-inv-note">${inviteNote}</p>` : ''
+    return `<div class="dg-invites">${invitees
+      .map((f) => `<div class="dg-inv"><span>${f.name}${f.studying ? '<span class="dg-dim"> studying</span>' : ''}</span>${f.sent ? `<span class="dg-dim">${f.sent}</span>` : `<button class="dg-btn" data-invite="${f.id}">Invite</button>`}</div>`)
+      .join('')}</div>`
+  }
+  const wireInvites = () => {
+    const panel = [...hud.querySelectorAll<HTMLElement>('.dg-msg')].pop()
+    panel?.querySelectorAll<HTMLButtonElement>('[data-invite]').forEach((b) =>
+      b.addEventListener('click', async (e) => {
+        e.stopPropagation()
+        const f = invitees?.find((x) => x.id === b.dataset.invite)
+        if (!f) return
+        b.disabled = true
+        const cloud = await import('../cloud')
+        const r = await cloud.inviteToDungeon(f.id, roomCode!, id)
+        f.sent = r === 'ok' ? 'Invited' : r === 'too many' ? 'Too many today' : r === 'not friends' ? 'Not friends' : 'Not sent'
+        if (r !== 'ok') toast(r === 'too many' ? 'Too many invites today.' : r)
+        show()
+      }),
+    )
+  }
+  void (async () => {
+    const cloud = await import('../cloud')
+    const st = await cloud.initCloud()
+    if (st !== 'ready') {
+      invitees = []
+      inviteNote = st === 'off' ? '' : 'Sign in on the island to invite friends from here.'
+    } else {
+      const { friends } = await cloud.listFriends()
+      invitees = friends.map((f) => ({ id: f.id, name: f.name.replace(/[<>&"]/g, ''), studying: f.studying }))
+      if (!invitees.length) inviteNote = 'Add friends on the island to invite them here.'
+    }
+    if (!guests.size) show()
+  })()
   net.onHello(async (h, peer) => {
     if (guests.has(peer)) return net?.sendEvent({ kind: 'toast', text: 'joined' }, peer) // they're in: say so (hellos repeat)
     if (gone.has(peer)) return
@@ -3291,6 +3936,7 @@ async function bootGuest() {
   await Promise.all(team.map(async (m) => species.set(m.dex, await loadSpecies(manifest, String(m.dex).padStart(4, '0')))))
   hud.innerHTML = `<div class="dg-party"></div><div class="dg-panel dg-boss" hidden></div><div class="dg-moves"></div><div class="dg-panel dg-toast"></div>
     <div class="dg-floor" hidden></div><div class="dg-panel dg-items"></div>`
+  hud.prepend(mini)
   net = connectRoom(roomCode!)
   message(`<p>Room <b class="dg-room">${roomCode}</b></p><p class="dg-dim">Joining. You go in together when your friend starts.</p>`, [{ label: 'Back to the island', run: home }])
   const hello: Hello = { name: 'friend', team: team.map((m): TeamMon => ({ dex: m.dex, level: m.level, name: game.name(m), types: game.species(m.dex)?.types ?? ['normal'] })), v: __BUILD__, charged: true }
@@ -3313,7 +3959,7 @@ async function bootGuest() {
     hostPeer = peer
     heardAt = performance.now()
     hand = await (await fetch(`${BASE}dungeons/${st.dungeon}.json?v=${__BUILD__}`)).json()
-    run = { dungeon: st.dungeon, gate: st.gate as IslandId | null, floor: st.floor, seed: st.seed, charged: true, items: { oran: 0, sitrus: 0, seed: 0, elixir: 0 }, hp: {}, found: [] }
+    run = { dungeon: st.dungeon, gate: st.gate as IslandId | null, floor: st.floor, seed: st.seed, charged: true, items: { oran: 0, sitrus: 0, seed: 0, elixir: 0 }, hp: {}, found: [], prison: st.prison }
     for (const i of st.mine) mine.add(i)
     guestLeadId = st.mine[0]
     await Promise.all(hand.entities.filter((e) => e.dex).map(async (e) => species.set(e.dex!, species.get(e.dex!) ?? (await loadSpecies(manifest, String(e.dex).padStart(4, '0'))))))
@@ -3362,6 +4008,8 @@ async function bootGuest() {
       run.found.push(...lines)
       toast(lines.join(' '))
     }
+    // the cage opened: the Pokémon joins this player's own island too
+    if (e.kind === 'freed' && e.dex && game.species(e.dex)) welcomeFreed(e.dex, e.level ?? 10)
     if (e.kind === 'end') end(!!e.win)
   })
   const hostLeft = () => {
@@ -3439,4 +4087,32 @@ void boot()
     return guestLeadId
   },
   act,
+  // the caged Pokémon and the minimap (2026-11-30): open with &prisoner=1 (or &prisoner=<dex>) to test
+  get prison() {
+    return prison
+  },
+  get hasKey() {
+    return hasKey
+  },
+  set hasKey(v: boolean) {
+    hasKey = v
+    hudKey = ''
+  },
+  /** Put the lead (and its followers beside it) on tile (tx, ty), or as near as it can stand. */
+  tp(tx: number, ty: number) {
+    const spot = openNear(tx * TILE + 8, ty * TILE + 10)
+    for (const p of party) if (!p.dead && isMine(p)) Object.assign(p, openNear(spot.x + (p === party[lead] ? 0 : 10), spot.y))
+    const me = party[lead]
+    if (me) Object.assign(me, spot)
+  },
+  /** Show the whole floor on the minimap. */
+  revealAll() {
+    explored.fill(1)
+    fogCount = explored.length
+    miniAt = -1
+  },
+  get fog() {
+    return { mode: miniMode, count: fogCount, box: fogBox, rooms: fogRooms.length }
+  },
+  cycleMini,
 }

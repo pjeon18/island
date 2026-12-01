@@ -1,5 +1,35 @@
 # Validation
 
+## The Friend Island (2026-11-30 to 12-01, docs/FRIEND_ISLAND.md)
+- **The place:** `?friend=1` with the island open shows the sky island: pink sky with cloud banks and drifting clouds, a pastel lawn with a cream rim, lavender rock with cracks, crystals and vines, the blossom tree, the Home arrow, your party, Wooper's two first lines. At 22:00 the sky turns lavender and fire types glow. A first try showed the rock as stripes and a ghostly lawn patch; both were repainted.
+- **Menus:** the Island button up here says Friend Island with Decor and Wishes; Friends has Fly home. All eight social pieces were bought and placed from Decor, the seven wish pieces placed after the wishes cheat, and all 15 draw (a first try drew none, because the scene only walked Home's spots).
+- **Live visits:** a host tab and a guest tab joined by room code. Each saw the other's three Pokémon; the host counted the crowd; the guest got "A friend started focusing for 30 minutes. Focus together?" and the Together list filled; closing the guest tab removed its Pokémon after the 15-second timeout. Both tabs shared one save, so a join with two real accounts is still to try.
+- **Mythicals:** Mew appeared from the cheat, was caught with an Ultra Ball (the roll forced), and lives on the island as a resident and in the Pokédex. Victini appeared from the cheat. A finished session up here, with the roll forced, counted the session, said two Pokémon were waiting at home, and brought Diancie. The Wishes page shows each goal, a meter and silhouettes for unseen mythicals; the wishes cheat granted all seven with a line each.
+- **Not verified:** invites between two signed-in accounts (needs stage 10), Victini's co-op clear counted from a real co-op run, and the odds over many sessions.
+- `npx tsc --noEmit` and `npm run build` pass.
+
+## UI/UX round (2026-11-30)
+- **Mail and bottles:** the gift cheat and the holiday tree made four unread letters, a toast, a gold dot on Friends and a bottle on the sand east of the doorway. Tapping the bottle opened Mail with the four marked new, and the bottle went away. Place it on the tree's letter placed it and opened arrange mode, and the gold dot cleared.
+- **One card:** an island tap, the Box and an opened row show the same card. Day Care from the island card asked first, and closing the card closed the question.
+- **Questions over tips:** with a tip waiting, a tapped question showed at once and the tip came back after the card closed.
+- **Helpers faces, Box sort, strip names:** checked on screen. The Box sorted by level; long-press labels show above the icons.
+- **Hut:** a double-click opened arrange mode on it with Done and no Put away. A drag onto the bench was refused, and a short drag right saved `hutAt` 143,61.
+- `npx tsc --noEmit` and `npm run build` pass.
+
+## Feedback round (2026-11-30)
+- **Room codes:** host in one tab, guest in another typed "test" and pressed Enter. The guest got "You're in." and the host listed the friend. Before the fix the same steps said the code was wrong every time.
+- **Friend's island:** a visit with a party of Snivy, Pikachu and Sprigatito showed all three (before, the client dropped everything past #493). The server half needs stage 10.
+- **Stage 10 SQL** (`npm run test:sql10`, PGlite with Studdy stubbed, applied twice and without stage 7): all checks pass. Covered: publishing #906 and #495, refusing #1026, a Lillipup gift, a Floragato and another region's starter refused, a Dawn Stone, petting a Sprigatito, invites, a signpost message cleaned and cut to 40 characters, the full offer, counter, accept and collect, refusing, calling off from either side, an unanswered counter after seven days, and an older one-step trade still finishing. Stage 8's test still passes.
+- **Questions:** closing the menu closed a Trip question; a second Pokémon's question replaced the first instead of queueing (queue length 0).
+- **Pokémon card, Helpers, Eggs:** checked on screen. The card fits without scrolling. A Trip from Helpers asks "Send Pidgeot to the shore for 30 focused minutes?". The eggs stand in the nest with a meter and minutes left each.
+- **Sound tile:** loud, off, low, loud in turn; muted saves `settings.muted` and the master level reads 0.
+- **Hut:** with the hut marked rebuilt it stands between the bench and the tree; the tree's crown covers its right wall.
+- **Christmas tree:** the gift line came after the tips with Place it and Later; Place it put the tree on the lawn and opened arrange mode. Its lights twinkle at night.
+- **Lamp reach:** the stone lantern at Far lights a much wider circle at 22:00.
+- **Double-click:** on the windmill, arrange mode opened with it chosen; the stored decorations show as pictures along the bottom.
+- **Dungeon minimap and cage** (built by a helper agent, which checked solo, Blossom Meadow, Glacier Grotto, a two-tab co-op room and three window sizes, and placement over 4,500 generated floors; notes in `docs/feedback-2026-11-30/DUNGEON_NOTES.md`). Checked again here: with `&prisoner=1` the cage stood in a room, the minimap filled in and its big view showed rooms, chests and the stairs, and standing beside the cage with the key freed Tandemaus into the save with its Journal line.
+- **Not verified:** the invite list with a signed-in account (the pane isn't signed in; it shows the sign-in line), a real visit, gift or trade between two accounts, and stage 10 on the live project.
+
 ## Daylight in the explorations (2026-11-18)
 - Palm Shore, Blossom Meadow and Snowdrift Woods render with no lantern glow, fire glow or cave tint; the shore is warm and bright, the meadow clear, the snow bright and cool (checked on screen). Generated outdoor floors roll only Restless, Echo or Rich. The corner label reads "Clearing 1".
 

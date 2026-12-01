@@ -12,7 +12,7 @@ import type { Game } from './game'
 import { HABITAT_SPOTS } from './habitats'
 import type { Hud } from './hud'
 import { H, W } from './island'
-import { LANDMARK_SPOTS } from './landmarks'
+import { LANDMARK_SPOTS, landmarkArt, spotOf as landmarkSpot } from './landmarks'
 import { NEST, Scene } from './scene'
 
 interface Deps {
@@ -22,7 +22,28 @@ interface Deps {
   hud: Hud
   /** Persist, publish and redraw the decorations. */
   save: () => void
+  /** Redraw the landmarks, with the hut left out while it is being dragged. */
+  landmarks: (hideHut?: boolean) => void
+  /** Whose decorations: Home's by default, or the Friend Island's (2026-11-30). */
+  place?: DecorPlace
 }
+export interface DecorState {
+  owned: string[]
+  slots: Record<string, string | null>
+  pos?: Record<string, { x: number; y: number }>
+}
+/** The decorations an island arranges: their state, the spots, and which stored ones may go here. */
+export interface DecorPlace {
+  state: () => DecorState
+  slots: { id: string; x: number; y: number; minHours?: number; milestone?: number }[]
+  slotOpen: (sl: { minHours?: number; milestone?: number }) => boolean
+  placeable: (id: string) => boolean
+  name: (id: string) => string
+  /** The Friend Island: no habitats, nest, pier, dock or hut to keep clear of. */
+  friend?: boolean
+}
+/** The rebuilt hut moves like a decoration in arrange mode, but can't be put away (2026-11-30). */
+const HUT = 'hut'
 type Oval = { x: number; y: number; rx: number; ry: number }
 
 const opaqueCols = new WeakMap<HTMLCanvasElement, number[]>()
@@ -47,6 +68,31 @@ const foot = (art: DecorArt, x: number, y: number): Oval => {
 }
 const hits = (a: Oval, b: Oval) => ((a.x - b.x) / (a.rx + b.rx)) ** 2 + ((a.y - b.y) / (a.ry + b.ry)) ** 2 < 1
 
+/** The frontmost placed decoration under a point, by its pixels: its spot (a to i) and what it is. */
+export function decorAt(scene: Scene, x: number, y: number) {
+  let best: { slot: string; id: string; y: number } | null = null
+  for (const p of scene.placedDecor) {
+    if (!p.slot) continue
+    const ix = Math.floor(x - (p.x - p.art.ax))
+    const iy = Math.floor(y - (p.y - p.art.ay))
+    if (ix < 0 || iy < 0 || ix >= p.art.img.width || iy >= p.art.img.height) continue
+    if (p.art.img.getContext('2d')!.getImageData(ix, iy, 1, 1).data[3] < 40) continue
+    if (!best || p.y > best.y) best = { slot: p.slot, id: p.id ?? '', y: p.y }
+  }
+  return best
+}
+const thumbs = new Map<string, string>()
+/** A decoration's picture for the bar, cropped to its pixels. */
+function thumb(id: string) {
+  let u = thumbs.get(id)
+  if (u) return u
+  const art = decorArt(id)
+  if (!art) return ''
+  u = art.img.toDataURL()
+  thumbs.set(id, u)
+  return u
+}
+
 export function createArrange(d: Deps) {
   const { canvas, scene, game, hud } = d
   let active = false
@@ -57,12 +103,26 @@ export function createArrange(d: Deps) {
   bar.hidden = true
   hud.el.append(bar)
 
+  const P: DecorPlace = d.place ?? {
+    state: () => game.save.decor,
+    slots: SLOTS,
+    slotOpen: (sl) => game.slotOpen(sl),
+    placeable: (id) => CATALOG.some((c) => c.id === id && (!c.frost || game.frostOpen)),
+    name: (id) => CATALOG.find((c) => c.id === id)?.name ?? id,
+  }
+  const D = () => P.state()
   const isl = () => scene.island
-  const pos = () => (game.save.decor.pos ??= {})
-  const spotOf = (slot: string) => pos()[slot] ?? SLOTS.find((s) => s.id === slot)!
+  const pos = () => (D().pos ??= {})
+  const hutHere = () => !P.friend && game.save.island === 'home' && game.restored('hut')
+  const hutSpot = () => landmarkSpot('hut', game.save.hutAt)
+  const hutArt = () => landmarkArt('hut', true)
+  const spotOf = (slot: string) => (slot === HUT ? hutSpot() : pos()[slot] ?? P.slots.find((s) => s.id === slot)!)
+  /** What a slot shows: its decoration, or the hut. */
+  const artOf = (slot: string) => (slot === HUT ? hutArt() : D().slots[slot] ? decorArt(D().slots[slot]!) : undefined)
   /** Everything a decoration may not stand on. */
   function blocked(): Oval[] {
     const i = isl()
+    if (P.friend) return [{ x: i.tree.x, y: i.tree.y, rx: 12, ry: 6 }]
     const out: Oval[] = [
       { x: i.tree.x, y: i.tree.y, rx: 12, ry: 6 },
       { x: i.bush.x, y: i.bush.y, rx: 13, ry: 5 },
@@ -80,6 +140,13 @@ export function createArrange(d: Deps) {
     if (game.save.island === 'home') out.push({ ...LANDMARK_SPOTS.pier, rx: 16, ry: 8 })
     return out
   }
+  /** The rebuilt hut's ground and the wall above it (2026-11-30): nothing stands on it or behind it. */
+  function onHut(art: DecorArt, x: number, y: number) {
+    if (!hutHere()) return false
+    const h = hutSpot()
+    if (hits(foot(art, x, y), { x: h.x, y: h.y, rx: 16, ry: 6 })) return true
+    return x > h.x - 17 && x < h.x + 17 && y > h.y - 26 && y <= h.y
+  }
   /** Can this decoration stand here: fully on land and clear of everything else? */
   function fits(slot: string, art: DecorArt, x: number, y: number) {
     const { top, edge } = isl()
@@ -89,10 +156,11 @@ export function createArrange(d: Deps) {
     }
     const me = foot(art, x, y)
     if (blocked().some((b) => hits(me, b))) return false
+    if (slot !== HUT && onHut(art, x, y)) return false
     // the box an art covers on screen, shrunk a little so touching edges are fine
     const box = (a: DecorArt, px: number, py: number) => ({ x0: px - a.ax + 3, x1: px - a.ax + a.img.width - 3, y0: py - a.ay + 3, y1: py })
     const covers = (b: { x0: number; x1: number; y0: number; y1: number }, px: number, py: number) => px > b.x0 && px < b.x1 && py > b.y0 && py < b.y1
-    for (const [s, id] of Object.entries(game.save.decor.slots)) {
+    for (const [s, id] of Object.entries(D().slots)) {
       if (!id || s === slot) continue
       const a = decorArt(id)
       if (!a) continue
@@ -119,29 +187,24 @@ export function createArrange(d: Deps) {
     const r = canvas.getBoundingClientRect()
     return { x: ((e.clientX - r.left) / r.width) * W, y: ((e.clientY - r.top) / r.height) * H }
   }
-  /** The frontmost placed decoration under the pointer. */
-  function pick(x: number, y: number) {
-    let best: { slot: string; y: number } | null = null
-    for (const p of scene.placedDecor) {
-      if (!p.slot) continue
-      const x0 = p.x - p.art.ax
-      const y0 = p.y - p.art.ay
-      const ix = Math.floor(x - x0)
-      const iy = Math.floor(y - y0)
-      if (ix < 0 || iy < 0 || ix >= p.art.img.width || iy >= p.art.img.height) continue
-      if (p.art.img.getContext('2d')!.getImageData(ix, iy, 1, 1).data[3] < 40) continue
-      if (!best || p.y > best.y) best = { slot: p.slot, y: p.y }
-    }
-    return best?.slot ?? null
+  const pick = (x: number, y: number) => {
+    const d = decorAt(scene, x, y)
+    if (d) return d.slot
+    if (!hutHere()) return null
+    const a = hutArt()
+    const h = hutSpot()
+    const ix = Math.floor(x - (h.x - a.ax))
+    const iy = Math.floor(y - (h.y - a.ay))
+    if (ix < 0 || iy < 0 || ix >= a.img.width || iy >= a.img.height) return null
+    return a.img.getContext('2d')!.getImageData(ix, iy, 1, 1).data[3] >= 40 ? HUT : null
   }
-  const redraw = () => scene.setDecor(game.save.decor.slots, pos())
+  const redraw = () => scene.setDecor(D().slots, pos())
 
   // ---------- the marker: a soft ring at the foot, gold when it fits and red when it doesn't ----------
   scene.arrangeOverlay = (g) => {
     const slot = drag?.slot ?? selected
     if (!slot) return
-    const id = game.save.decor.slots[slot]
-    const art = id ? decorArt(id) : undefined
+    const art = artOf(slot)
     if (!art) return
     const p = drag ? drag : spotOf(slot)
     const f = foot(art, p.x, p.y)
@@ -172,7 +235,8 @@ export function createArrange(d: Deps) {
       drag = { slot, dx: p.x - x, dy: p.y - y, x: p.x, y: p.y, ok: true, moved: false }
       canvas.setPointerCapture(e.pointerId)
       // hide the real one while its ghost follows the pointer
-      scene.setDecor({ ...game.save.decor.slots, [slot]: null }, pos())
+      if (slot === HUT) d.landmarks(true)
+      else scene.setDecor({ ...D().slots, [slot]: null }, pos())
     }
     render()
   }
@@ -189,7 +253,8 @@ export function createArrange(d: Deps) {
     drag.x = nx
     drag.y = ny
     drag.moved = true
-    const art = decorArt(game.save.decor.slots[drag.slot]!)!
+    bar.classList.add('dragging') // the strip fades so the shore under it shows (Paul, 2026-11-30)
+    const art = artOf(drag.slot)!
     drag.ok = fits(drag.slot, art, nx, ny)
     canvas.style.cursor = CURSOR.grabbing
   }
@@ -197,9 +262,12 @@ export function createArrange(d: Deps) {
     if (!active || !drag) return
     e.preventDefault()
     if (drag.moved && drag.ok) {
-      pos()[drag.slot] = { x: drag.x, y: drag.y }
+      if (drag.slot === HUT) game.save.hutAt = { x: drag.x, y: drag.y }
+      else pos()[drag.slot] = { x: drag.x, y: drag.y }
       click()
     } else if (drag.moved) hud.toast("It doesn't fit there.")
+    if (drag.slot === HUT) d.landmarks()
+    bar.classList.remove('dragging')
     drag = null
     redraw()
     render()
@@ -212,28 +280,33 @@ export function createArrange(d: Deps) {
 
   // ---------- the bar: what's selected, what's stored, Done ----------
   function render() {
-    const s = game.save.decor
-    const open = SLOTS.filter((sl) => game.slotOpen(sl))
+    const s = D()
+    const open = P.slots.filter((sl) => P.slotOpen(sl))
     const free = open.filter((sl) => !s.slots[sl.id])
     const placed = new Set(Object.values(s.slots).filter(Boolean))
-    const stored = s.owned.filter((id) => !placed.has(id) && CATALOG.some((c) => c.id === id && (!c.frost || game.frostOpen)))
-    const name = (id: string) => CATALOG.find((c) => c.id === id)?.name ?? id
-    const sel = selected && s.slots[selected] ? name(s.slots[selected]!) : null
+    const stored = s.owned.filter((id) => !placed.has(id) && P.placeable(id))
+    const name = P.name
+    const sel = selected === HUT ? 'Pokémon Center hut' : selected && s.slots[selected] ? name(s.slots[selected]!) : null
+    // one strip along the bottom edge, so the island stays in view (Paul, 2026-11-30): what to do and
+    // the buttons on top, the stored decorations as pictures in a row you can scroll
+    const tip = sel ? `${sel}. Drag it to move it.` : stored.length && !free.length ? 'No free spots. Put one away to make room.' : stored.length ? 'Drag a decoration to move it, or tap a stored one to place it.' : 'Drag a decoration to move it. Tap one to choose it.'
     bar.innerHTML = `
-      <p>${sel ? `${sel}. Drag it to move it.` : 'Drag a decoration to move it. Tap one to choose it.'}</p>
-      ${stored.length ? `<p class="hint">${free.length ? `${free.length} free ${free.length === 1 ? 'spot' : 'spots'}. Tap a stored one to place it.` : 'No free spots. Put one away to make room.'}</p><div class="row-actions">${stored.map((id) => `<button class="px-btn small" data-a-place="${id}" ${free.length ? '' : 'disabled'}>${name(id)}</button>`).join('')}</div>` : ''}
-      <div class="row-actions">
-        ${sel ? '<button class="px-btn small" data-a-store="1">Put away</button>' : ''}
-        <button class="px-btn small primary" data-a-done="1">Done</button>
-      </div>`
+      <div class="arr-top">
+        <p>${tip}</p>
+        <div class="row-actions">
+          ${sel && selected !== HUT ? '<button class="px-btn small" data-a-store="1">Put away</button>' : ''}
+          <button class="px-btn small primary" data-a-done="1">Done</button>
+        </div>
+      </div>
+      ${stored.length ? `<div class="arr-items">${stored.map((id) => `<button class="arr-item" data-a-place="${id}" title="${name(id)}" aria-label="Place the ${name(id)}" ${free.length ? '' : 'disabled'}><img src="${thumb(id)}" alt="" /><span>${name(id)}</span></button>`).join('')}</div>` : ''}`
   }
   bar.addEventListener('click', (e) => {
     const t = (e.target as HTMLElement).closest<HTMLElement>('button')
     if (!t) return
     e.stopPropagation()
-    const s = game.save.decor
+    const s = D()
     if (t.dataset.aDone) return close()
-    if (t.dataset.aStore && selected) {
+    if (t.dataset.aStore && selected && selected !== HUT) {
       s.slots[selected] = null
       delete pos()[selected]
       selected = null
@@ -242,7 +315,7 @@ export function createArrange(d: Deps) {
     }
     const id = t.dataset.aPlace
     if (id) {
-      const slot = SLOTS.find((sl) => game.slotOpen(sl) && !s.slots[sl.id])
+      const slot = P.slots.find((sl) => P.slotOpen(sl) && !s.slots[sl.id])
       const art = decorArt(id)
       if (!slot || !art) return
       // it goes to the nearest open ground to the middle of the island
@@ -256,14 +329,16 @@ export function createArrange(d: Deps) {
     }
   })
 
-  function open(select?: string) {
+  /** Arrange mode, with a decoration chosen by what it is, or by its spot (a double-click on it). */
+  function open(select?: string, slot?: string) {
     if (game.inSession) return hud.toast('Arrange the island at your break.')
     active = true
     scene.arranging = true
     hud.closeSheet()
     hud.hideSummary()
+    hud.dropAsks()
     hud.el.classList.add('arranging')
-    selected = select ? (Object.entries(game.save.decor.slots).find(([, v]) => v === select)?.[0] ?? null) : null
+    selected = slot ?? (select ? (Object.entries(D().slots).find(([, v]) => v === select)?.[0] ?? null) : null)
     bar.hidden = false
     render()
   }
@@ -271,6 +346,7 @@ export function createArrange(d: Deps) {
     active = false
     drag = null
     selected = null
+    bar.classList.remove('dragging')
     scene.arranging = false
     hud.el.classList.remove('arranging')
     bar.hidden = true
@@ -283,10 +359,27 @@ export function createArrange(d: Deps) {
     get active() {
       return active
     },
+    /** Move any decoration standing where the rebuilt hut goes to the nearest place it fits. */
+    makeRoomForHut() {
+      const s = D()
+      let moved = false
+      for (const [slot, id] of Object.entries(s.slots)) {
+        const art = id ? decorArt(id) : undefined
+        if (!art) continue
+        const p = spotOf(slot)
+        if (!onHut(art, p.x, p.y)) continue
+        const at = nearestFit(slot, art, p.x, p.y)
+        if (at) pos()[slot] = at
+        else s.slots[slot] = null // nowhere left: it goes back to storage
+        moved = true
+      }
+      if (moved) d.save()
+      return moved
+    },
     /** Can this decoration go somewhere free right now (for Buy and Place)? Places it if so. */
     placeNew(id: string) {
-      const s = game.save.decor
-      const slot = SLOTS.find((sl) => game.slotOpen(sl) && !s.slots[sl.id])
+      const s = D()
+      const slot = P.slots.find((sl) => P.slotOpen(sl) && !s.slots[sl.id])
       const art = decorArt(id)
       if (!slot || !art) return false
       const at = nearestFit(slot.id, art, 120, 100)

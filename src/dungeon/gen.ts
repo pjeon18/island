@@ -28,6 +28,7 @@ export interface FloorSpec {
   miniboss: boolean
   bigChest?: boolean // the deepest of the deep floors holds a big chest
   coast?: boolean // the first clearing of an exploration: it starts on a beach with the boat (2026-11-18)
+  prisoner?: boolean // a caged Pokémon and the iron chest with its key (2026-11-30, at most one a run)
 }
 /** Tiles of sea and beach added on the west of a coast floor. */
 const COAST = 9
@@ -359,5 +360,118 @@ export function generateFloor(spec: FloorSpec): DungeonMap {
       map.wet.push({ x: rm.x, y: rm.y, w: rm.w, h: rm.h })
     }
   }
+  if (spec.prisoner) placePrison(map, spec, { rooms: big.filter((rm) => rm !== start && rm !== end && rm !== sroom), start, edges, used })
   return map
+}
+
+/**
+ * A caged Pokémon (2026-11-30, Paul): it sits at the far end of a dead-end room, where it blocks
+ * no corridor and no way to the stairs, and its key waits in an iron chest in the room farthest
+ * from it. A third random stream places both, so the rest of the floor is the same either way.
+ */
+function placePrison(map: DungeonMap, spec: FloorSpec, f: { rooms: Room[]; start: Room; edges: [number, number][]; used: Set<string> }) {
+  const r3 = rng(spec.seed * 7919 + spec.floor * 104729 + 271828)
+  const W = map.w
+  const H = map.h
+  const tiles = compose(map)
+  const at = (x: number, y: number) => (x < 0 || y < 0 || x >= W || y >= H ? T.Void : tiles[y * W + x])
+  const solid = new Set(map.props.filter((p) => p.kind === 'tree' || p.kind === 'tree2' || p.kind === 'rock').map((p) => `${p.x},${p.y}`))
+  const walk = (x: number, y: number) => {
+    const t = at(x, y)
+    return (t === T.Floor || t === T.Grass || t === T.Sand) && !solid.has(`${x},${y}`)
+  }
+  // flowers and bushes are only paint on the ground: the cage may stand where they grew
+  const soft = (p: Prop) => p.kind === 'flower' || p.kind === 'bush'
+  const taken = new Set(f.used)
+  for (const p of map.props) if (soft(p)) taken.delete(`${p.x},${p.y}`)
+  for (const e of map.entities) taken.add(`${e.x},${e.y}`)
+  for (const p of map.props) if (!soft(p)) taken.add(`${p.x},${p.y}`)
+  const clear = (x0: number, y0: number, x1: number, y1: number) => (map.props = map.props.filter((p) => !(soft(p) && p.x >= x0 && p.x <= x1 && p.y >= y0 && p.y <= y1)))
+  const crowded = (x: number, y: number, d: number) => {
+    for (let j = -d; j <= d; j++) for (let i = -d; i <= d; i++) if (taken.has(`${x + i},${y + j}`)) return true
+    return false
+  }
+  // how much of the floor the start reaches, with one tile shut
+  const s0 = map.entities.find((e) => e.kind === 'start')
+  if (!s0) return
+  const reach = (shut: string) => {
+    const seen = new Set<string>([`${s0.x},${s0.y}`])
+    const q = [[s0.x, s0.y]]
+    for (let i = 0; i < q.length; i++) {
+      const [x, y] = q[i]
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const k = `${x + dx},${y + dy}`
+        if (seen.has(k) || k === shut || !walk(x + dx, y + dy)) continue
+        seen.add(k)
+        q.push([x + dx, y + dy])
+      }
+    }
+    return seen.size
+  }
+  const all = reach('')
+  const degree = (rm: Room) => f.edges.filter(([a, b]) => a === rm.cell || b === rm.cell).length
+  // dead ends first (one corridor in), then the rest, in the third stream's order
+  const order = f.rooms
+    .filter((rm) => rm.w >= 6 && rm.h >= 5)
+    .map((rm) => ({ rm, k: (degree(rm) === 1 ? 0 : 1) + r3() * 0.9 }))
+    .sort((a, b) => a.k - b.k)
+    .map((o) => o.rm)
+  for (const rm of order) {
+    // the doorways: open tiles just outside the room
+    const doors: { x: number; y: number }[] = []
+    for (let y = rm.y - 1; y <= rm.y + rm.h; y++)
+      for (let x = rm.x - 1; x <= rm.x + rm.w; x++) {
+        const inside = x >= rm.x && x < rm.x + rm.w && y >= rm.y && y < rm.y + rm.h
+        if (!inside && walk(x, y)) doors.push({ x, y })
+      }
+    // a floor tile with open floor all round it and nothing placed beside it, as far from the doorways as the room allows
+    const spots: { x: number; y: number; far: number }[] = []
+    for (let y = rm.y + 1; y < rm.y + rm.h - 1; y++)
+      for (let x = rm.x + 1; x < rm.x + rm.w - 1; x++) {
+        if (at(x, y) !== T.Floor || crowded(x, y, 1)) continue
+        let open = true
+        for (let j = -1; j <= 1 && open; j++) for (let i = -1; i <= 1 && open; i++) open = walk(x + i, y + j)
+        if (!open) continue
+        const far = doors.length ? Math.min(...doors.map((d) => Math.hypot(d.x - x, d.y - y))) : 0
+        spots.push({ x, y, far: far + r3() * 0.4 })
+      }
+    spots.sort((a, b) => b.far - a.far)
+    // the cage is solid: it must never cut anything off
+    const cage = spots.find((s) => reach(`${s.x},${s.y}`) === all - 1)
+    if (!cage) continue
+    // the key: the room farthest from the cage along the corridors (never the start or the cage's own room)
+    const dist = new Map<number, number>([[rm.cell, 0]])
+    const q = [rm.cell]
+    for (let i = 0; i < q.length; i++)
+      for (const [a, b] of f.edges)
+        for (const [p, n] of [
+          [a, b],
+          [b, a],
+        ])
+          if (p === q[i] && !dist.has(n)) {
+            dist.set(n, dist.get(q[i])! + 1)
+            q.push(n)
+          }
+    const keyRooms = f.rooms
+      .filter((k) => k !== rm)
+      .map((k) => ({ k, d: (dist.get(k.cell) ?? 0) + r3() * 0.9 }))
+      .sort((a, b) => b.d - a.d)
+      .map((o) => o.k)
+    let key: { x: number; y: number } | null = null
+    for (const k of keyRooms) {
+      for (let i = 0; i < 60 && !key; i++) {
+        const x = k.x + 1 + Math.floor(r3() * Math.max(1, k.w - 2))
+        const y = k.y + 1 + Math.floor(r3() * Math.max(1, k.h - 2))
+        if (at(x, y) === T.Floor && !solid.has(`${x},${y}`) && !crowded(x, y, 1)) key = { x, y }
+      }
+      if (key) break
+    }
+    if (!key) return
+    map.entities.push({ id: uid(), kind: 'prison', x: cage.x, y: cage.y, level: spec.levels[1] })
+    map.entities.push({ id: uid(), kind: 'chest', x: key.x, y: key.y, holdsKey: true })
+    // nothing grows through the cage or the chest
+    clear(cage.x - 1, cage.y - 2, cage.x + 1, cage.y)
+    clear(key.x, key.y, key.x, key.y)
+    return
+  }
 }

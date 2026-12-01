@@ -29,6 +29,8 @@ export class Creature {
   monId?: string // set for party members
   wildId?: string // set for passers-by waiting to be caught
   visitor?: string // a friend's Pokémon visiting while they study: the friend's name
+  memberKey?: string // on the Friend Island: which friend's party member this is (F2, 2026-11-30)
+  resident?: string // on the Friend Island: a mythical who lives there (F3)
   hidden = false // inside a thrown ball
   anchor?: { x: number; y: number; r: number } // helpers stay near their job; r 0 = stand still
   glowOut = false // fade the white glow away (a hatchling)

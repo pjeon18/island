@@ -66,6 +66,7 @@ This is a free, non-commercial fan project with no affiliation.
 - **Dratini** (#147): sprite by CHUNSOFT (https://www.spike-chunsoft.com/), JFain; portrait by CHUNSOFT (https://www.spike-chunsoft.com/), frostibirb (https://twitter.com/frostibirb), Gust (https://twitter.com/Estelaris__)
 - **Dragonair** (#148): sprite by CHUNSOFT (https://www.spike-chunsoft.com/); portrait by CHUNSOFT (https://www.spike-chunsoft.com/), Emmuffin (https://twitter.com/Ernmuffin)
 - **Dragonite** (#149): sprite by CHUNSOFT (https://www.spike-chunsoft.com/), SethY (https://linktr.ee/sethyuikora), Deeshura (https://bsky.app/profile/deeshura.bsky.social); portrait by CHUNSOFT (https://www.spike-chunsoft.com/), "motherhenna(Helen)" (<@!543717476421074945>), Emboarger, AlexGroeger
+- **Mew** (#151): sprite by CHUNSOFT (https://www.spike-chunsoft.com/), JFain; portrait by CHUNSOFT (https://www.spike-chunsoft.com/), Mojo, G〜 (https://bsky.app/profile/justtr4sh.pmd.social), baronessfaron
 - **Chikorita** (#152): sprite by CHUNSOFT (https://www.spike-chunsoft.com/); portrait by CHUNSOFT (https://www.spike-chunsoft.com/), baronessfaron
 - **Bayleef** (#153): sprite by CHUNSOFT (https://www.spike-chunsoft.com/); portrait by CHUNSOFT (https://www.spike-chunsoft.com/), C_Pariah (<@322382592202637322>)
 - **Meganium** (#154): sprite by CHUNSOFT (https://www.spike-chunsoft.com/); portrait by CHUNSOFT (https://www.spike-chunsoft.com/), 0palite (https://zeropalart.tumblr.com/)
@@ -113,6 +114,7 @@ This is a free, non-commercial fan project with no affiliation.
 - **Larvitar** (#246): sprite by CHUNSOFT (https://www.spike-chunsoft.com/), JFain; portrait by CHUNSOFT (https://www.spike-chunsoft.com/), Emmuffin (https://twitter.com/Ernmuffin)
 - **Pupitar** (#247): sprite by CHUNSOFT (https://www.spike-chunsoft.com/); portrait by CHUNSOFT (https://www.spike-chunsoft.com/)
 - **Tyranitar** (#248): sprite by CHUNSOFT (https://www.spike-chunsoft.com/); portrait by CHUNSOFT (https://www.spike-chunsoft.com/), Ichor
+- **Celebi** (#251): sprite by CHUNSOFT (https://www.spike-chunsoft.com/), Smalusion (https://twitter.com/Smalusion), Emmuffin (https://twitter.com/Ernmuffin); portrait by CHUNSOFT (https://www.spike-chunsoft.com/), leafia_barrett (leafbarrett@gmail.com)
 - **Treecko** (#252): sprite by CHUNSOFT (https://www.spike-chunsoft.com/); portrait by CHUNSOFT (https://www.spike-chunsoft.com/)
 - **Grovyle** (#253): sprite by CHUNSOFT (https://www.spike-chunsoft.com/), Deeshura (https://bsky.app/profile/deeshura.bsky.social), JFain; portrait by CHUNSOFT (https://www.spike-chunsoft.com/), Davilos (https://www.deviantart.com/nddavilos), baronessfaron
 - **Sceptile** (#254): sprite by CHUNSOFT (https://www.spike-chunsoft.com/); portrait by CHUNSOFT (https://www.spike-chunsoft.com/), 0palite (https://zeropalart.tumblr.com/), baronessfaron
@@ -146,6 +148,7 @@ This is a free, non-commercial fan project with no affiliation.
 - **Spheal** (#363): sprite by CHUNSOFT (https://www.spike-chunsoft.com/), JFain; portrait by CHUNSOFT (https://www.spike-chunsoft.com/), Emmuffin (https://twitter.com/Ernmuffin)
 - **Sealeo** (#364): sprite by CHUNSOFT (https://www.spike-chunsoft.com/); portrait by CHUNSOFT (https://www.spike-chunsoft.com/), Emmuffin (https://twitter.com/Ernmuffin)
 - **Walrein** (#365): sprite by CHUNSOFT (https://www.spike-chunsoft.com/); portrait by CHUNSOFT (https://www.spike-chunsoft.com/)
+- **Jirachi** (#385): sprite by CHUNSOFT (https://www.spike-chunsoft.com/), Grimlin (https://twitter.com/Griimlin); portrait by CHUNSOFT (https://www.spike-chunsoft.com/), Mojo, Emmuffin (https://twitter.com/Ernmuffin)
 - **Turtwig** (#387): sprite by CHUNSOFT (https://www.spike-chunsoft.com/); portrait by CHUNSOFT (https://www.spike-chunsoft.com/)
 - **Grotle** (#388): sprite by CHUNSOFT (https://www.spike-chunsoft.com/), Caitemis (https://caitemis-art.tumblr.com/); portrait by CHUNSOFT (https://www.spike-chunsoft.com/), Emboarger
 - **Torterra** (#389): sprite by CHUNSOFT (https://www.spike-chunsoft.com/); portrait by CHUNSOFT (https://www.spike-chunsoft.com/), JFain
@@ -173,6 +176,8 @@ This is a free, non-commercial fan project with no affiliation.
 - **Glaceon** (#471): sprite by CHUNSOFT (https://www.spike-chunsoft.com/), JFain, baronessfaron; portrait by CHUNSOFT (https://www.spike-chunsoft.com/), JFain, PhillipsYoung (https://twitter.com/PhilliYoung196)
 - **Gallade** (#475): sprite by CHUNSOFT (https://www.spike-chunsoft.com/); portrait by CHUNSOFT (https://www.spike-chunsoft.com/), JFain, baronessfaron
 - **Froslass** (#478): sprite by CHUNSOFT (https://www.spike-chunsoft.com/); portrait by CHUNSOFT (https://www.spike-chunsoft.com/), JFain, baronessfaron
+- **Shaymin** (#492): sprite by CHUNSOFT (https://www.spike-chunsoft.com/), JFain; portrait by CHUNSOFT (https://www.spike-chunsoft.com/), Mojo
+- **Victini** (#494): sprite by baronessfaron; portrait by mucrush (https://www.deviantart.com/mucrush), MonochromeKirby, baronessfaron
 - **Snivy** (#495): sprite by NeroIntruder (https://twitter.com/NeroIntruder), G〜 (https://bsky.app/profile/justtr4sh.pmd.social); portrait by Emmuffin (https://twitter.com/Ernmuffin)
 - **Servine** (#496): sprite by NeroIntruder (https://twitter.com/NeroIntruder); portrait by NeroIntruder (https://twitter.com/NeroIntruder), Blanca, ShyStarryRain, Deeshura (https://bsky.app/profile/deeshura.bsky.social)
 - **Serperior** (#497): sprite by NeroIntruder (https://twitter.com/NeroIntruder); portrait by NeroIntruder (https://twitter.com/NeroIntruder), Emboarger, Emmuffin (https://twitter.com/Ernmuffin)
@@ -212,6 +217,7 @@ This is a free, non-commercial fan project with no affiliation.
 - **Cubchoo** (#613): sprite by Emboarger; portrait by Miju (https://mobile.twitter.com/MijumewAndCo), G〜 (https://bsky.app/profile/justtr4sh.pmd.social)
 - **Beartic** (#614): sprite by baronessfaron; portrait by mucrush (https://www.deviantart.com/mucrush), Gust (https://twitter.com/Estelaris__)
 - **Heatmor** (#631): sprite by baronessfaron; portrait by mucrush (https://www.deviantart.com/mucrush), baronessfaron
+- **Meloetta** (#648): sprite by baronessfaron, Ariakyu (https://www.reddit.com/u/SoggyMinimum8386/s/0ULdU1GVNj); portrait by Morei (https://bsky.app/profile/murpia57.bsky.social), Deleca7755 (<https://www.deviantart.com/deleca-7755>), Emboarger, SkeleSpider (https://linktr.ee/skelespider), Ariakyu (https://www.reddit.com/u/SoggyMinimum8386/s/0ULdU1GVNj)
 - **Chespin** (#650): sprite by Emmuffin (https://twitter.com/Ernmuffin), G〜 (https://bsky.app/profile/justtr4sh.pmd.social); portrait by Noo (https://artfight.net/~NooNoo_Skidoo), Emmuffin (https://twitter.com/Ernmuffin)
 - **Quilladin** (#651): sprite by ◥θ┴θ◤ (DC:<@215638650434617345>), baronessfaron, Soulja (https://twitter.com/OlSoulja); portrait by baronessfaron, JustAGunk (<@1377429093997477928>)
 - **Chesnaught** (#652): sprite by Soulja (https://twitter.com/OlSoulja); portrait by Soulja (https://twitter.com/OlSoulja)
@@ -236,6 +242,8 @@ This is a free, non-commercial fan project with no affiliation.
 - **Dedenne** (#702): sprite by Inv3rse (<@656696412087648257>), baronessfaron; portrait by Emmuffin (https://twitter.com/Ernmuffin), Top_Kec (@topkec.bsky.social)
 - **Bergmite** (#712): sprite by baronessfaron; portrait by Noivern (https://twitter.com/notarealnoivern), <ElGian> (<gfcobross@gmail.com>)
 - **Avalugg** (#713): sprite by baronessfaron; portrait by Noivern (https://twitter.com/notarealnoivern)
+- **Diancie** (#719): sprite by Emmuffin (https://twitter.com/Ernmuffin); portrait by baronessfaron, 
+- **Hoopa** (#720): sprite by programmedsleepstate (<@224476380790915072>); portrait by programmedsleepstate (<@224476380790915072>)
 - **Rowlet** (#722): sprite by Reimu\_needs\_$$$ (<@!378654902181691392>), Emmuffin (https://twitter.com/Ernmuffin); portrait by Emmuffin (https://twitter.com/Ernmuffin)
 - **Dartrix** (#723): sprite by Reimu\_needs\_$$$ (<@!378654902181691392>); portrait by Reimu\_needs\_$$$ (<@!378654902181691392>), ◥θ┴θ◤ (DC:<@215638650434617345>), JustAGunk (<@1377429093997477928>)
 - **Decidueye** (#724): sprite by Reimu\_needs\_$$$ (<@!378654902181691392>), Audino (https://github.com/audinowho); portrait by baronessfaron, Top_Kec (@topkec.bsky.social)

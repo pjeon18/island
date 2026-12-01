@@ -1,7 +1,7 @@
 // The living island: static base + y-sorted props and Pokémon + calm ambient
 // layers (water glints, lapping foam, swaying tall grass, day/night light).
 import { Creature } from './creature'
-import { H, ISLAND_SCALE, IslandLayout, PAL, TUFT, W, buildIsland, onIsland, paintBush, paintLantern, paintTallGrass, paintTree } from './island'
+import { H, ISLAND_SCALE, IslandLayout, PAL, TUFT, W, buildIsland, islandName, onIsland, paintBush, paintLantern, paintTallGrass, paintTree } from './island'
 import { hash2, rng } from './pixel'
 import { DecorArt, SLOTS, decorArt } from './decor'
 import type { Species } from './sprites'
@@ -123,7 +123,9 @@ export class Scene {
   private rustle = 0
   private rand = rng(7)
   private seaPts: { x: number; y: number }[] = []
-  private decor: { x: number; y: number; art: DecorArt; slot?: string }[] = []
+  private decor: { x: number; y: number; art: DecorArt; slot?: string; id?: string }[] = []
+  /** How far each lamp's light reaches, as a multiple of its own (lamp reach, 2026-11-30). */
+  lampReach: (id: string) => number = () => 1
   finds: { id: string; kind: FindKind; x: number; y: number }[] = []
   weather: Weather = 'clear'
   private wk = 0 // how far the current weather has rolled in, 0..1
@@ -153,6 +155,8 @@ export class Scene {
   /** Drawn last, above everything: the catch ring and the thrown ball. */
   overlay?: (g: CanvasRenderingContext2D) => void
 
+  /** The Friend Island floats in a pink sky (2026-11-30): clouds and stars instead of water. */
+  readonly sky = islandName() === 'sky'
   constructor() {
     // the ground's tufts and flowers keep off every spot where something stands
     this.island = buildIsland([
@@ -162,6 +166,7 @@ export class Scene {
       { x: CRATER_SPOT.x, y: CRATER_SPOT.y, r: 20 },
       { x: NEST.x, y: NEST.y, r: 12 },
     ])
+    if (this.sky) return // the Friend Island: no tall grass, no water
     this.addTufts(this.island.grassPatch)
     // open sea positions for water glints
     const fp = this.island.footprint
@@ -237,13 +242,14 @@ export class Scene {
   /** Place decorations by slot; also keeps their footprints clear of wandering Pokémon. */
   setDecor(slots: Record<string, string | null>, pos: Record<string, { x: number; y: number }> = {}) {
     this.slotDecor = []
-    for (const sl of SLOTS) {
-      const id = slots[sl.id]
+    // any spots, not just Home's a to i: the Friend Island's are f1 to f20 (2026-11-30)
+    for (const [slot, id] of Object.entries(slots)) {
       const art = id ? decorArt(id) : undefined
       if (!art) continue
       // a decoration stands where you put it (arrange mode, 2026-11-18), else on its spot's default
-      const p = pos[sl.id] ?? sl
-      this.slotDecor.push({ x: p.x, y: p.y, art, slot: sl.id })
+      const p = pos[slot] ?? SLOTS.find((s) => s.id === slot)
+      if (!p) continue
+      this.slotDecor.push({ x: p.x, y: p.y, art, slot, id: id! })
     }
     this.mergeDecor()
   }
@@ -294,6 +300,50 @@ export class Scene {
     return this.nearWater[h % n] ?? { x: 30, y: 90 }
   }
   /** What is under the pointer in the water, if anything. */
+  /** A bottle on the beach while Mail has something unread (Paul, 2026-11-30); set by main.ts. */
+  mailBottle: { x: number; y: number } | null = null
+  mailAt(x: number, y: number) {
+    const b = this.mailBottle
+    return !!b && Math.abs(b.x - x) < 8 && y > b.y - 7 && y < b.y + 4
+  }
+  /** Green glass lying on the sand, a rolled letter and a cork inside, and a slow glint. */
+  private drawMailBottle(g: CanvasRenderingContext2D) {
+    const b = this.mailBottle
+    if (!b) return
+    const x = Math.round(b.x) - 5
+    const y = Math.round(b.y) - 3
+    g.globalAlpha = 0.28
+    g.fillStyle = '#6a5430'
+    g.fillRect(x + 1, y + 4, 9, 1)
+    g.globalAlpha = 1
+    g.fillStyle = '#3e6e64' // the glass's darkest tone, as its outline
+    g.fillRect(x, y, 7, 4)
+    g.fillRect(x + 7, y + 1, 2, 2)
+    g.fillStyle = '#8fcfb8'
+    g.fillRect(x + 1, y + 1, 5, 2)
+    g.fillStyle = '#d8f4e8'
+    g.fillRect(x + 1, y + 1, 1, 1)
+    g.fillStyle = '#f4ecd8' // the letter
+    g.fillRect(x + 2, y + 1, 3, 2)
+    g.fillStyle = '#d84848'
+    g.fillRect(x + 3, y + 2, 1, 1)
+    g.fillStyle = '#6fb8a0'
+    g.fillRect(x + 7, y + 1, 1, 2)
+    g.fillStyle = '#a87838' // the cork
+    g.fillRect(x + 8, y + 1, 1, 2)
+    g.fillStyle = '#6a4426'
+    g.fillRect(x + 9, y + 1, 1, 2)
+    // a glint now and then, rising and settling slowly
+    const k = (this.time % 4) / 4
+    if (k < 0.3) {
+      const a = Math.sin((k / 0.3) * Math.PI)
+      g.globalAlpha = a
+      g.fillStyle = '#ffffff'
+      g.fillRect(x + 2, y - 2, 1, 3)
+      g.fillRect(x + 1, y - 1, 3, 1)
+      g.globalAlpha = 1
+    }
+  }
   seaAt(x: number, y: number) {
     const b = this.seaBubbles.find((b) => Math.abs(b.x - x) < 8 && Math.abs(b.y - y) < 7)
     if (b) return { kind: 'bubble' as const, id: b.id }
@@ -390,7 +440,7 @@ export class Scene {
     this.landmarks = list
     this.mergeDecor()
   }
-  private slotDecor: { x: number; y: number; art: DecorArt; slot?: string }[] = []
+  private slotDecor: { x: number; y: number; art: DecorArt; slot?: string; id?: string }[] = []
   private landmarks: { x: number; y: number; art: DecorArt }[] = []
   private mergeDecor() {
     this.decor = [...this.slotDecor, ...this.landmarks]
@@ -557,12 +607,18 @@ export class Scene {
       g.clearRect(0, 0, W, H)
       g.drawImage(this.island.floatBase, 0, 0)
       this.drawWater(g, night, true)
+    } else if (this.sky) {
+      g.drawImage(this.island.base, 0, 0)
+      this.drawSkyLife(g, night)
     } else {
       g.drawImage(this.island.base, 0, 0)
       this.drawWater(g, night)
     }
 
-    if (!this.float) this.drawSea(g)
+    if (!this.float && !this.sky) {
+      this.drawSea(g)
+      this.drawMailBottle(g)
+    }
 
     // y-sorted world: props, tufts, Pokémon
     type Item = { y: number; draw: () => void; norm?: (n: CanvasRenderingContext2D) => void }
@@ -570,8 +626,10 @@ export class Scene {
     const { tree, bush, lantern } = this.island
     const prop = (img: HTMLCanvasElement, x: number, y: number) => (n: CanvasRenderingContext2D) => n.drawImage(normalMapFor(img), x, y)
     items.push({ y: tree.y, draw: () => g.drawImage(this.tree.img, tree.x - this.tree.ax, tree.y - this.tree.ay), norm: prop(this.tree.img, tree.x - this.tree.ax, tree.y - this.tree.ay) })
-    items.push({ y: bush.y, draw: () => g.drawImage(this.bush.img, bush.x - this.bush.ax, bush.y - this.bush.ay), norm: prop(this.bush.img, bush.x - this.bush.ax, bush.y - this.bush.ay) })
-    items.push({ y: lantern.y, draw: () => g.drawImage(this.lantern.img, lantern.x - this.lantern.ax, lantern.y - this.lantern.ay), norm: prop(this.lantern.img, lantern.x - this.lantern.ax, lantern.y - this.lantern.ay) })
+    if (!this.sky) {
+      items.push({ y: bush.y, draw: () => g.drawImage(this.bush.img, bush.x - this.bush.ax, bush.y - this.bush.ay), norm: prop(this.bush.img, bush.x - this.bush.ax, bush.y - this.bush.ay) })
+      items.push({ y: lantern.y, draw: () => g.drawImage(this.lantern.img, lantern.x - this.lantern.ax, lantern.y - this.lantern.ay), norm: prop(this.lantern.img, lantern.x - this.lantern.ax, lantern.y - this.lantern.ay) })
+    }
     for (const tf of this.tufts) items.push({ y: tf.y, draw: () => this.drawTuft(g, tf) })
     for (const d of this.decor) {
       // flat ground pieces (no footprint) sit under everything
@@ -661,7 +719,7 @@ export class Scene {
     g.globalCompositeOperation = 'source-over'
 
     // the lantern at dusk and night: feathered warm light that breathes slowly
-    if (night > 0.02) {
+    if (night > 0.02 && !this.sky) {
       const fx = lantern.x - this.lantern.ax + this.lantern.flame.x
       const fy = lantern.y - this.lantern.ay + this.lantern.flame.y
       const breath = 0.85 + 0.15 * Math.sin((this.time * Math.PI * 2) / 9)
@@ -722,14 +780,15 @@ export class Scene {
       if (gl && night > 0.02) {
         const cx = d.x + gl.x
         const cy = d.y + gl.y
+        const r = gl.r * (d.id ? this.lampReach(d.id) : 1)
         const breath = 0.88 + 0.12 * Math.sin((this.time * Math.PI * 2) / 9 + d.x)
         g.globalCompositeOperation = 'lighter'
-        const grad = g.createRadialGradient(cx, cy, 0, cx, cy, gl.r)
+        const grad = g.createRadialGradient(cx, cy, 0, cx, cy, r)
         grad.addColorStop(0, `rgba(${gl.rgb}, ${0.12 * night * breath})`)
         grad.addColorStop(0.4, `rgba(${gl.rgb}, ${0.04 * night * breath})`)
         grad.addColorStop(1, `rgba(${gl.rgb}, 0)`)
         g.fillStyle = grad
-        g.fillRect(cx - gl.r, cy - gl.r, gl.r * 2, gl.r * 2)
+        g.fillRect(cx - r, cy - r, r * 2, r * 2)
         g.globalCompositeOperation = 'source-over'
       }
       if (gl) d.art.live?.(g, d.x, d.y, this.time, night)
@@ -816,13 +875,14 @@ export class Scene {
     this.lanternOn = on
     const since = t - this.lanternLitAt
     const catching = since < 1.6 ? [0.25, 0.8, 0.4, 1][Math.floor(since / 0.4)] : 1
-    out.push({ x: L.x - this.lantern.ax + this.lantern.flame.x, y: L.y - this.lantern.ay + this.lantern.flame.y + 4, z: 14, r: 46, color: warm, power: 1.7 * k * catching * (0.94 + 0.06 * Math.sin((t * Math.PI * 2) / 9)) })
+    if (!this.sky) out.push({ x: L.x - this.lantern.ax + this.lantern.flame.x, y: L.y - this.lantern.ay + this.lantern.flame.y + 4, z: 14, r: 46, color: warm, power: 1.7 * k * catching * (0.94 + 0.06 * Math.sin((t * Math.PI * 2) / 9)) })
     for (const d of this.decor) {
       const gl = d.art.glow
       if (!gl) continue
       const fire = gl.r >= 28
       const flick = fire ? 0.88 + 0.08 * Math.sin(t * 2.3 + d.x) + 0.04 * Math.sin(t * 5.1) : 0.95 + 0.05 * Math.sin((t * Math.PI * 2) / 9)
-      out.push({ x: d.x + gl.x, y: d.y + gl.y + 3, z: fire ? 10 : 14, r: fire ? 62 : 44, color: fire ? [1, 0.56, 0.26] : warm, power: (fire ? 2.1 : 1.5) * k * flick })
+      const reach = d.id ? this.lampReach(d.id) : 1
+      out.push({ x: d.x + gl.x, y: d.y + gl.y + 3, z: fire ? 10 : 14, r: (fire ? 62 : 44) * reach, color: fire ? [1, 0.56, 0.26] : warm, power: (fire ? 2.1 : 1.5) * k * flick })
     }
     for (const c of this.creatures) {
       if (c.state === 'gone' || c.hidden || !this.glowDex.has(c.sp.dex)) continue
@@ -939,6 +999,46 @@ export class Scene {
     }
   }
 
+  /**
+   * The Friend Island's sky: small clouds drifting slowly past below and around the island, fading
+   * well before the window's edge, and a few stars that come out at night and twinkle slowly.
+   */
+  private skyClouds = Array.from({ length: 7 }, (_, i) => ({ x: hash2(i, 1, 70) * W, y: [140, 158, 168, 30, 18, 116, 150][i], k: 0.45 + hash2(i, 2, 70) * 0.35, v: 1.2 + hash2(i, 3, 70) * 1.4 }))
+  private drawSkyLife(g: CanvasRenderingContext2D, night: number) {
+    const fp = this.island.footprint
+    const dt = Math.min(0.1, this.time - (this.skyT ?? this.time))
+    this.skyT = this.time
+    for (const c of this.skyClouds) {
+      c.x += c.v * dt
+      if (c.x > W + 30) c.x = -30
+      const fade = Math.max(0, Math.min(1, (Math.min(c.x, W - c.x) - 8) / 30, (Math.min(c.y, H - c.y) - 4) / 10))
+      if (fade <= 0) continue
+      const lobes = [[-8, 1, 5], [-2, -2, 6.5], [6, 0, 5.5], [0, 2, 6]].map(([x, y, r]) => [c.x + x * c.k * 1.6, c.y + y * c.k * 1.6, r * c.k * 1.6])
+      const inC = (x: number, y: number) => lobes.some(([lx, ly, r]) => (x - lx) ** 2 + ((y - ly) * 1.3) ** 2 < r * r)
+      const x0 = Math.floor(c.x - 20 * c.k)
+      for (let y = Math.floor(c.y - 12 * c.k); y <= c.y + 4; y++)
+        for (let x = x0; x <= c.x + 20 * c.k; x++) {
+          if (x < 0 || y < 0 || x >= W || y >= H || fp[y * W + x] || !inC(x, y) || y > c.y + 2 * c.k) continue
+          g.globalAlpha = fade * 0.9
+          g.fillStyle = !inC(x, y + 2) ? '#f3d2e2' : !inC(x - 1, y - 2) ? '#ffffff' : '#fdeef4'
+          g.fillRect(x, y, 1, 1)
+        }
+    }
+    g.globalAlpha = 1
+    if (night < 0.05) return
+    for (let i = 0; i < 26; i++) {
+      const x = Math.floor(hash2(i, 5, 71) * (W - 16)) + 8
+      const y = Math.floor(hash2(i, 6, 71) * (H - 16)) + 8
+      if (fp[y * W + x]) continue
+      const tw = 0.5 + 0.5 * Math.sin(this.time * (0.6 + hash2(i, 7, 71)) + i * 1.7)
+      g.globalAlpha = night * (0.3 + 0.7 * tw)
+      g.fillStyle = '#fff6fb'
+      g.fillRect(x, y, 1, 1)
+      if (i % 5 === 0 && tw > 0.8) g.fillRect(x - 1, y, 3, 1), g.fillRect(x, y - 1, 1, 3)
+    }
+    g.globalAlpha = 1
+  }
+  private skyT?: number
   private drawWater(g: CanvasRenderingContext2D, night: number, lagoonOnly = false) {
     // glints: short light dashes that drift and fade in and out
     for (const gl of lagoonOnly ? [] : this.glints) {
