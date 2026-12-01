@@ -16,6 +16,8 @@ export interface Light {
   r: number // reach
   color: [number, number, number] // 0..1
   power: number
+  /** How fast it fades: 2 (the default) is bright at the source; lower spreads it out more evenly. */
+  curve?: number
 }
 
 const BEVEL = 3 // how many pixels in from the edge a silhouette rounds off
@@ -137,7 +139,7 @@ export function applyLighting(g: CanvasRenderingContext2D, n: CanvasRenderingCon
         const ndl = Math.max(0, (nx * dx + ny * dy + nz * L.z) / len)
         const fall = 1 - d / L.r
         // a little wrap so the light still reads on surfaces turned away
-        const k = L.power * fall * fall * (0.2 + 0.8 * ndl)
+        const k = L.power * (L.curve ? fall ** L.curve : fall * fall) * (0.2 + 0.8 * ndl)
         acc[i * 3] += L.color[0] * k
         acc[i * 3 + 1] += L.color[1] * k
         acc[i * 3 + 2] += L.color[2] * k

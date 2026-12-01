@@ -5,7 +5,7 @@
 // Maps save in the browser, export and import as JSON, and in dev "Save to
 // project" writes public/dungeons/<id>.json so a map can ship with the game.
 import './editor.css'
-import { DungeonMap, Entity, EntityKind, PRESETS, Piece, PieceType, Prop, PropKind, T, TILE, Theme, bakeMap, compose, emptyMap, paintProp, uid, walkableTile } from '../dungeon/map'
+import { DungeonMap, Entity, EntityKind, OUTDOOR, PRESETS, Piece, PieceType, Prop, PropKind, T, TILE, Theme, bakeMap, compose, emptyMap, paintProp, themeLight, uid, walkableTile } from '../dungeon/map'
 import { applyLighting } from '../lighting'
 import { loadNature } from '../nature'
 import '../cursors'
@@ -540,7 +540,16 @@ function face(dex: number) {
 // the map at 1×, redrawn only when something changes
 const map1 = document.createElement('canvas')
 let dirty = true
+let bakedSig = ''
 function renderMap1x() {
+  // the ground is painted pixel by pixel now (2026-12-01), so only repaint when the map itself
+  // changed, not on every pointer move of a drag that hasn't crossed a tile yet
+  const sig = JSON.stringify([map.theme, map.w, map.h, map.dark, map.pieces, map.props, map.paint, lit])
+  if (sig === bakedSig) {
+    dirty = false
+    return
+  }
+  bakedSig = sig
   const baked = bakeMap(map)
   map1.width = baked.color.width
   map1.height = baked.color.height
@@ -548,12 +557,13 @@ function renderMap1x() {
   g.drawImage(baked.color, 0, 0)
   // trees are kept out of the floor for depth order in play; draw them here in the same order
   for (const t of [...baked.tall].sort((a, b) => a.foot - b.foot)) g.drawImage(t.img, t.x, t.y)
-  if (lit) {
+  // lit as in play: the place's own ambient, plus the lantern at the start (themeLight in map.ts)
+  if (lit && !OUTDOOR[map.theme]) {
     const lights = [...baked.lights]
     const start = map.entities.find((e) => e.kind === 'start')
-    if (start) lights.push({ x: start.x * TILE + 8, y: start.y * TILE + 8, z: 20, r: 80, color: [1, 0.92, 0.8], power: 1.3 })
-    const amb = 1 - map.dark * 0.92
-    applyLighting(g, baked.normal.getContext('2d', { willReadFrequently: true })!, [amb * 0.85, amb * 0.9, amb * 1.1], lights)
+    const L = themeLight(map)
+    if (start) lights.push({ x: start.x * TILE + 8, y: start.y * TILE - 2, z: 22, r: L.reach, color: L.lantern, power: L.power })
+    applyLighting(g, baked.normal.getContext('2d', { willReadFrequently: true })!, L.ambient, lights)
   }
   dirty = false
 }

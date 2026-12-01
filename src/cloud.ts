@@ -212,7 +212,11 @@ let publishTimer = 0
 export function publish(party: { dex: number; level: number }[], dexCount: number) {
   if (state !== 'ready' || !supa) return
   window.clearTimeout(publishTimer)
-  publishTimer = window.setTimeout(() => void supa!.rpc('island_publish', { p_party: party, p_dex_count: dexCount }), 4000)
+  publishTimer = window.setTimeout(async () => {
+    const { data, error } = await supa!.rpc('island_publish', { p_party: party, p_dex_count: dexCount })
+    // a refusal is quiet for players, but leave a trace for whoever is debugging friends' islands
+    if (error || (data && data !== 'ok')) console.warn('island_publish:', error?.message ?? data)
+  }, 4000)
 }
 
 // ---------- friends ----------

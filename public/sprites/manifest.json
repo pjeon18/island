@@ -12057,6 +12057,202 @@
     ]
    }
   },
+  "0351": {
+   "name": "Castform",
+   "shadowSize": 0,
+   "anims": {
+    "Idle": {
+     "w": 24,
+     "h": 40,
+     "durations": [
+      8,
+      6,
+      6,
+      6,
+      6,
+      8
+     ]
+    },
+    "Walk": {
+     "w": 24,
+     "h": 40,
+     "durations": [
+      6,
+      6,
+      6,
+      6,
+      6,
+      6,
+      6,
+      6
+     ]
+    },
+    "Sleep": {
+     "w": 24,
+     "h": 24,
+     "durations": [
+      35,
+      30
+     ]
+    },
+    "Hop": {
+     "w": 24,
+     "h": 80,
+     "durations": [
+      2,
+      1,
+      2,
+      3,
+      4,
+      4,
+      3,
+      2,
+      1,
+      2
+     ]
+    }
+   },
+   "portraits": [
+    "Normal",
+    "Happy"
+   ],
+   "credits": {
+    "sprite": [
+     {
+      "name": "CHUNSOFT",
+      "contact": "https://www.spike-chunsoft.com/"
+     }
+    ],
+    "portrait": [
+     {
+      "name": "CHUNSOFT",
+      "contact": "https://www.spike-chunsoft.com/"
+     },
+     {
+      "name": "JFain",
+      "contact": ""
+     },
+     {
+      "name": "ShyStarryRain",
+      "contact": ""
+     },
+     {
+      "name": "bwappi",
+      "contact": "https://bsky.app/profile/bwappi.bsky.social"
+     }
+    ]
+   }
+  },
+  "0352": {
+   "name": "Kecleon",
+   "shadowSize": 1,
+   "anims": {
+    "Idle": {
+     "w": 32,
+     "h": 48,
+     "durations": [
+      40,
+      2,
+      6,
+      2
+     ]
+    },
+    "Walk": {
+     "w": 32,
+     "h": 40,
+     "durations": [
+      8,
+      10,
+      8,
+      10
+     ]
+    },
+    "Sleep": {
+     "w": 32,
+     "h": 32,
+     "durations": [
+      30,
+      35
+     ]
+    },
+    "Hop": {
+     "w": 48,
+     "h": 96,
+     "durations": [
+      2,
+      1,
+      2,
+      3,
+      4,
+      4,
+      3,
+      2,
+      1,
+      2
+     ]
+    },
+    "Eat": {
+     "w": 24,
+     "h": 40,
+     "durations": [
+      6,
+      8,
+      6,
+      8
+     ]
+    },
+    "Laying": {
+     "w": 32,
+     "h": 32,
+     "durations": [
+      12
+     ]
+    },
+    "Nod": {
+     "w": 32,
+     "h": 40,
+     "durations": [
+      6,
+      8,
+      6
+     ]
+    },
+    "LookUp": {
+     "w": 24,
+     "h": 40,
+     "durations": [
+      6,
+      6
+     ]
+    }
+   },
+   "portraits": [
+    "Normal",
+    "Happy"
+   ],
+   "credits": {
+    "sprite": [
+     {
+      "name": "CHUNSOFT",
+      "contact": "https://www.spike-chunsoft.com/"
+     },
+     {
+      "name": "Top_Kec",
+      "contact": "@topkec.bsky.social"
+     }
+    ],
+    "portrait": [
+     {
+      "name": "CHUNSOFT",
+      "contact": "https://www.spike-chunsoft.com/"
+     },
+     {
+      "name": "G〜",
+      "contact": "https://bsky.app/profile/justtr4sh.pmd.social"
+     }
+    ]
+   }
+  },
   "0361": {
    "name": "Snorunt",
    "shadowSize": 1,

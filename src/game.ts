@@ -11,13 +11,13 @@
 export type Rarity = 'starter' | 'common' | 'uncommon' | 'rare' | 'deep' | 'baby' | 'mythical'
 /**
  * Lamp reach (Paul, 2026-11-30: "modes of strength, not brightness but its reach"): how far a lamp's
- * light spreads at night. Near comes with the lamp; Wide and Far are bought once per lamp with a few
- * shells, then you can switch freely.
+ * light spreads at night. Free to switch (2026-12-01, Paul: "honestly just keep it free"), and Far
+ * reaches further than it did.
  */
 export const REACH = [
-  { id: 'near', name: 'Near', mult: 1, price: 0 },
-  { id: 'wide', name: 'Wide', mult: 1.5, price: 40 },
-  { id: 'far', name: 'Far', mult: 2, price: 80 },
+  { id: 'near', name: 'Near', mult: 1 },
+  { id: 'wide', name: 'Wide', mult: 1.6 },
+  { id: 'far', name: 'Far', mult: 2.4 },
 ] as const
 export const LAMPS = new Set(['lantern', 'campfire', 'aurora', 'xmastree', 'bonfire', 'stringlights', 'paperlanterns', 'wishstar'])
 /**
@@ -38,6 +38,10 @@ export interface MailItem {
   key?: string
 }
 export const MAIL_MAX = 60
+/** Castform (Paul, 2026-12-01): joins early and, once a day, makes it sunny for an hour, on the island and in dungeons. */
+export const CASTFORM = 351
+export const CASTFORM_HOURS = 2 // focused hours before it drifts in
+export const CASTFORM_SUN_MIN = 60
 /**
  * The Friend Island (Paul, 2026-11-30; docs/FRIEND_ISLAND.md): a sky island for studying with
  * friends. It keeps its own decorations, the mythicals that live there, and what its wishes count.
@@ -57,6 +61,7 @@ export interface FriendIsland {
   coop: number // dungeons cleared with a friend (Victini's wish)
   granted: string[] // wishes come true (their decorations are yours)
   sessions: number // sessions finished up here, for Mew's odds and the wishes' encounters
+  team?: string[] // who flies up with you, up to three party ids (2026-12-01)
   /** A mythical drifting over the island right now, waiting for a throw: it leaves after three break-frees. */
   encounter?: { dex: number; level: number; tries: number; shiny?: boolean }
 }
@@ -111,6 +116,7 @@ export interface Mon {
   heldItem?: string // a stone given in a break; it evolves during the next session
   home?: IslandId // for a helper: the island it works on (shown there only)
   shiny?: boolean
+  moves?: string[] // the four moves it uses in dungeons, by id (src/moves.ts; chosen at the dungeon door, 2026-12-01)
 }
 
 export type SessionState = 'running' | 'asking' | 'away'
@@ -380,6 +386,9 @@ export interface Save {
   lamps?: Record<string, { on: number; owned: number }> // each lamp's reach: the one in use and the furthest bought (REACH, 2026-11-30)
   holidayGift?: number // the year the Christmas tree came as a gift (2026-11-30)
   hutAt?: { x: number; y: number } // where the rebuilt hut stands, once moved in arrange mode (2026-11-30)
+  castformCame?: boolean // Castform joined (2026-12-01)
+  castformDay?: string // the day you last asked it for sunshine
+  castformSun?: number // sunshine from Castform until this time, on the island and in dungeons
   mail?: MailItem[] // what friends sent, and the holiday gift, newest last (Mail, 2026-11-30)
   friend?: FriendIsland // the Friend Island (docs/FRIEND_ISLAND.md, 2026-11-30)
   restored?: string[] // landmarks restored (RESTORE, docs/CONTENT_PLAN.md L1)
@@ -1031,6 +1040,11 @@ export class Game {
     this.persist()
     return { caught, shakes, fled: false }
   }
+  /** Who flies up to a Friend Island: the chosen ones still in your party, else your three strongest. */
+  get friendTeam() {
+    const chosen = (this.friendIsland.team ?? []).map((id) => this.party.find((m) => m.id === id)).filter((m): m is Mon => !!m)
+    return chosen.length ? chosen.slice(0, 3) : [...this.party].sort((a, b) => b.level - a.level).slice(0, 3)
+  }
   /** Keep a letter in Mail. */
   addMail(m: Omit<MailItem, 'id' | 't'>) {
     const list = (this.save.mail ??= [])
@@ -1050,20 +1064,33 @@ export class Game {
     for (const m of this.save.mail ?? []) if (!m.read) (m.read = true), (changed = true)
     if (changed) this.persist()
   }
+  get hasCastform() {
+    return this.save.mons.some((m) => m.dex === CASTFORM)
+  }
+  /** Castform can make it sunny once a day. */
+  get castformReady() {
+    return this.hasCastform && this.save.castformDay !== dayKey(this.now())
+  }
+  /** Castform's sunshine: an hour of sun on the island, and sunny dungeons for the same hour. */
+  castformSunshine() {
+    if (!this.castformReady) return false
+    const until = this.now() + CASTFORM_SUN_MIN * 60 * 1000
+    this.save.castformDay = dayKey(this.now())
+    this.save.castformSun = until
+    this.save.weather = { kind: 'sun', until }
+    this.persist()
+    this.emit({ type: 'weather', kind: 'sun' })
+    return true
+  }
   /** How far this lamp's light reaches at night, as a multiple of its own. */
   lampReach(id: string) {
     return REACH[this.save.lamps?.[id]?.on ?? 0]?.mult ?? 1
   }
-  /** Use a reach for a lamp, buying it first if it isn't yours yet. 'ok', 'shells' or 'session'. */
+  /** Use a reach for a lamp. Free, any time. */
   setLampReach(id: string, level: number) {
     const s = this.save
     const cur = (s.lamps ??= {})[id] ?? { on: 0, owned: 0 }
-    if (level > cur.owned) {
-      if (s.session) return 'session'
-      const cost = REACH[level].price - REACH[cur.owned].price // each price is the reach's total
-      if (!this.spendShells(cost)) return 'shells'
-      cur.owned = level
-    }
+    cur.owned = Math.max(cur.owned, level)
     cur.on = level
     s.lamps[id] = cur
     this.persist()

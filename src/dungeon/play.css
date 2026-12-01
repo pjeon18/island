@@ -111,9 +111,89 @@ html, body { margin: 0; height: 100%; background: #07080a; overflow: hidden; }
 
 /* the minimap (2026-11-30): a small navy panel in the bottom-right corner, like the move strip,
    drawn pixel for pixel; M makes it big in the middle, then hides it */
-.dg-mini { position: absolute; right: 6px; bottom: 6px; padding: 2px; box-sizing: content-box; background: rgba(32, 44, 72, .78); border: 2px solid #0e1628; box-shadow: 0 2px 0 rgba(0,0,0,.35); image-rendering: pixelated; cursor: var(--cur-hand); }
+/* the minimap (2026-12-01): a softer navy panel with a pale inner line; the canvas draws a faint grid where it is still unseen */
+.dg-mini { position: absolute; right: 6px; bottom: 6px; padding: 2px; box-sizing: content-box; background: rgba(38, 58, 98, .76); border: 2px solid #0e1628; box-shadow: inset 0 0 0 1px rgba(140, 188, 232, .32), 0 2px 0 rgba(0,0,0,.35); image-rendering: pixelated; cursor: var(--cur-hand); }
 .dg-mini[hidden] { display: none; }
-.dg-mini.big { right: 50%; bottom: 50%; transform: translate(50%, 50%); background: rgba(14, 22, 40, .55); opacity: .88; }
+.dg-mini.big { right: 50%; bottom: 50%; transform: translate(50%, 50%); background: rgba(30, 46, 80, .72); opacity: .92; }
 /* the cage's key in the items box: a small brass key */
 .dg-key { display: flex; align-items: center; gap: 4px; color: var(--gold-edge); }
 .dg-key-icon { display: block; flex: none; width: 9px; height: 5px; }
+
+/* choosing the team at the door (2026-12-01) */
+.dg-team b { display: flex; align-items: center; gap: 3px; }
+.dg-team img { width: 24px; height: 24px; border: 1px solid #8cbce8; background: #e0eefa; }
+.dg-team .dg-btn { margin-left: 4px; padding: 4px 6px; }
+.dg-faces { display: flex; flex-wrap: wrap; gap: 4px; }
+.dg-face { appearance: none; position: relative; width: 44px; padding: 2px; border: 2px solid #8cbce8; background: #e0eefa; cursor: var(--cur-hand); display: flex; flex-direction: column; align-items: center; font: 8px/1.2 'Island Digits', 'Press Start 2P', monospace; color: #303848; }
+.dg-face img { width: 36px; height: 36px; }
+.dg-face.on { border-color: #c08a28; background: #fff6d8; }
+.dg-face i { position: absolute; left: 2px; top: 2px; font-style: normal; background: #f8d030; color: #483010; padding: 1px 2px; }
+
+/* four moves (Dungeon v3, 2026-12-01): one navy strip of four buttons in the bottom-left corner,
+   clear of the minimap. Each shows its type's colour as the bar on the left, the move's name, its
+   key and its reach word (Close, Mid, Far). While it cools down it darkens and fills back up from
+   the left with a gold line along the bottom. Against the enemy nearest you, a super-effective
+   move gets a small gold mark pointing up and a weak one a grey mark pointing down. A jab pressed
+   with nobody in reach flashes. */
+.dg-moves { left: 6px; transform: none; }
+.dg-move-b { display: grid; grid-template-columns: auto 1fr; row-gap: 3px; padding: 4px 8px 4px 9px; min-width: 64px; text-align: left; }
+.dg-move-b .nm { grid-column: 1 / 3; grid-row: 1; padding-right: 7px; }
+.dg-move-b b { grid-column: 1; grid-row: 2; }
+.dg-move-b .rc { grid-column: 2; grid-row: 2; text-align: right; color: #a8b8d8; }
+.dg-move-b i { position: absolute; left: 0; top: 0; bottom: 0; width: 0; pointer-events: none; }
+.dg-move-b.cooling i { background: rgba(140, 170, 230, .16); box-shadow: inset 0 -2px 0 #f8d060; }
+.dg-move-b.cooling .nm, .dg-move-b.cooling .rc { color: #8a96b2; }
+.dg-move-b.cooling b { color: #a89050; }
+.dg-move-b.up::after { content: ''; position: absolute; right: 3px; top: 4px; border: 3px solid transparent; border-top: 0; border-bottom: 3px solid #f8d060; filter: drop-shadow(0 1px 0 #0e1628); }
+.dg-move-b.down::after { content: ''; position: absolute; right: 3px; top: 4px; border: 3px solid transparent; border-bottom: 0; border-top: 3px solid #8a96b2; filter: drop-shadow(0 1px 0 #0e1628); }
+.dg-move-b.far { background: #5a2c3a; }
+
+/* the Moves screen at the door (v3): the six it can learn in two columns (its own type on the
+   left, coverage and support on the right), each with a type badge, its name, its reach and one
+   plain line; the four it uses carry their key number in gold */
+.dg-msg.dg-moves-screen { width: min(452px, calc(100% - 12px)); gap: 7px; max-height: calc(100% - 12px); }
+.dg-mv-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 28px; }
+.dg-mv-who { display: flex; gap: 3px; }
+.dg-mv-face { appearance: none; padding: 1px; border: 2px solid #8cbce8; background: #e0eefa; cursor: var(--cur-hand); line-height: 0; }
+.dg-mv-face img { width: 24px; height: 24px; image-rendering: pixelated; }
+.dg-mv-face.on { border-color: #c08a28; background: #fff6d8; }
+.dg-mvs { display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: repeat(3, auto); grid-auto-flow: column; gap: 3px 4px; }
+.dg-mv { appearance: none; position: relative; display: flex; flex-wrap: wrap; align-items: center; align-content: flex-start; gap: 4px 5px; padding: 5px 6px 6px; border: 2px solid #c8d8ec; background: #fff; color: var(--ink); font: 8px/1.35 'Island Digits', 'Press Start 2P', monospace; text-shadow: none; text-align: left; cursor: var(--cur-hand); }
+.dg-mv:hover { border-color: #8cbce8; }
+.dg-mv.on { border-color: #c08a28; background: #fff6d8; }
+.dg-mv .nm { white-space: nowrap; padding-right: 14px; }
+.dg-mv .ty, .dg-type { padding: 2px 2px 1px; background: var(--tb); color: #fff; text-shadow: 1px 1px 0 var(--te); border: 1px solid var(--te); line-height: 1; white-space: nowrap; }
+.dg-mv .ln { flex-basis: 100%; color: var(--soft); }
+.dg-mv .ln b { font-weight: 400; color: var(--ink); margin-right: 4px; }
+.dg-mv i { position: absolute; right: 4px; top: 4px; font-style: normal; background: #f8d030; color: #483010; padding: 1px 2px; line-height: 1; border: 1px solid #a06820; }
+.dg-mv-here { display: flex; flex-wrap: wrap; align-items: center; gap: 3px; color: var(--soft); }
+.dg-mv-here > span:first-child { margin-right: 3px; }
+/* what a run brought home: pictures with counts, like the Bag (2026-12-01) */
+.dg-loot { display: flex; flex-wrap: wrap; gap: 4px; }
+.dg-loot-it { display: flex; flex-direction: column; align-items: center; gap: 2px; min-width: 40px; padding: 3px 3px 2px; border: 2px solid #8cbce8; background: #e0eefa; }
+.dg-loot-it img { width: 24px; height: 24px; image-rendering: pixelated; }
+.dg-loot-it img.mon { width: 32px; height: 32px; }
+.dg-loot-it b { font-weight: 400; color: #303848; }
+.dg-loot-it.freed { border-color: #c08a28; background: #fff6d8; }
+
+/* v3 floor life (2026-12-01): a Pokémon's line in a PMD-style speech box, and Kecleon's shop */
+.dg-say { position: absolute; left: 50%; bottom: 46px; transform: translate(-50%, 4px); display: flex; align-items: center; gap: 8px; width: min(320px, calc(100% - 12px)); padding: 6px 10px 6px 6px; background: var(--win); border: 2px solid var(--edge); border-radius: 3px; box-shadow: inset 0 0 0 1px var(--win), inset 0 0 0 3px var(--edge2), 0 2px 0 rgba(10,18,34,.45); opacity: 0; pointer-events: none; transition: opacity .35s ease, transform .5s ease; z-index: 3; }
+.dg-say.show { opacity: 1; transform: translate(-50%, 0); }
+.dg-say img { width: 32px; height: 32px; image-rendering: pixelated; border: 2px solid var(--edge2); background: #e0eefa; flex: none; }
+.dg-say p { margin: 0; line-height: 1.7; }
+.dg-say b { display: block; font-weight: 400; color: var(--edge); }
+.dg-msg.dg-shop-panel { width: min(340px, calc(100% - 12px)); gap: 8px; }
+.dg-shop-head { display: flex; align-items: center; gap: 8px; }
+.dg-shop-head img { width: 40px; height: 40px; image-rendering: pixelated; border: 2px solid var(--edge2); background: #e0eefa; flex: none; }
+.dg-shop-head p { margin: 0; }
+.dg-shop { display: flex; flex-direction: column; gap: 3px; }
+.dg-shop-it { appearance: none; display: flex; align-items: center; gap: 8px; padding: 4px 8px 4px 4px; border: 2px solid #c8d8ec; background: #fff; color: var(--ink); font: 8px/1.4 'Island Digits', 'Press Start 2P', monospace; text-shadow: none; text-align: left; cursor: var(--cur-hand); }
+.dg-shop-it:hover { border-color: #8cbce8; }
+.dg-shop-it[aria-disabled="true"] { opacity: .5; }
+.dg-shop-it > img { width: 24px; height: 24px; image-rendering: pixelated; flex: none; }
+.dg-shop-it .nm { flex: 1; display: flex; flex-direction: column; gap: 2px; }
+.dg-shop-it .nm em { font-style: normal; color: var(--soft); }
+.dg-shop-it b { font-weight: 400; display: flex; align-items: center; gap: 2px; }
+.dg-shop-it i { font-style: normal; color: var(--soft); min-width: 22px; text-align: right; }
+.dg-shell { width: 16px; height: 16px; image-rendering: pixelated; vertical-align: -4px; }
+.dg-shop-have { margin: 0; text-align: right; color: var(--soft); }

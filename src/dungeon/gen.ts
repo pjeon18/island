@@ -15,6 +15,7 @@
 // Those come from a second random stream, so the layout above them is unchanged.
 import { rng } from '../pixel'
 import { DungeonMap, Entity, Modifier, OUTDOOR, Piece, Prop, Special, T, Theme, TrapKind, compose, uid } from './map'
+import { KECLEON, TALKERS } from './content'
 
 export interface FloorSpec {
   seed: number
@@ -29,6 +30,7 @@ export interface FloorSpec {
   bigChest?: boolean // the deepest of the deep floors holds a big chest
   coast?: boolean // the first clearing of an exploration: it starts on a beach with the boat (2026-11-18)
   prisoner?: boolean // a caged Pokémon and the iron chest with its key (2026-11-30, at most one a run)
+  packs?: { leader: number; minions: number[] }[] // v3: this dungeon's packs (content.ts PACKS)
 }
 /** Tiles of sea and beach added on the west of a coast floor. */
 const COAST = 9
@@ -300,14 +302,22 @@ export function generateFloor(spec: FloorSpec): DungeonMap {
     if (m) add({ kind: 'miniboss', ...m, dex: pick(spec.mini), level: spec.levels[1] })
   }
 
-  // the dungeon's own Pokémon: one or two a room, none in the start room
+  // the dungeon's own Pokémon, none in the start room. v3 (2026-12-01, Paul: "too much chaos"):
+  // fewer a room. The draws stay exactly as they were, so the rest of the floor is laid out the
+  // same; a fourth stream picks which are really there. A junction is empty, a room holds one
+  // (none in about one room in five, and from B2 down a second now and then), and a monster
+  // house holds one fewer than before
+  const r4 = rng(spec.seed * 7919 + spec.floor * 104729 + 99991)
   for (const rm of rooms) {
     if (rm === start) continue
     const house = special?.kind === 'house' && rm === sroom
     const n = house ? 4 + Math.floor(r2() * 3) : small.has(rm.cell) ? int(0, 1) : int(1, 2)
+    const keep = house ? n - 1 : small.has(rm.cell) || r4() < 0.2 ? 0 : 1 + (spec.floor >= 2 && r4() < 0.3 ? 1 : 0)
     for (let i = 0; i < n; i++) {
       const p = spot(rm, 1)
-      if (p) add({ kind: 'enemy', ...p, dex: pick(spec.species), level: int(spec.levels[0], spec.levels[1]) })
+      if (!p) continue
+      const e = { kind: 'enemy' as const, ...p, dex: pick(spec.species), level: int(spec.levels[0], spec.levels[1]) }
+      if (i < keep) add(e)
     }
   }
   if (special?.kind === 'house' && sroom) {
@@ -361,7 +371,193 @@ export function generateFloor(spec: FloorSpec): DungeonMap {
     }
   }
   if (spec.prisoner) placePrison(map, spec, { rooms: big.filter((rm) => rm !== start && rm !== end && rm !== sroom), start, edges, used })
+  placeExtras(map, spec, { rooms, small, start, end, sroom, edges })
   return map
+}
+
+/**
+ * What a floor holds besides its enemies (v3, 2026-12-01, docs/DUNGEON_V3.md section C): a pack
+ * with its leader, Kecleon's shop, a switch that seals the stairs, a treasure room, and a Pokémon
+ * who only wants to talk. A fifth random stream decides them, so the floor laid out above stays
+ * exactly as it was, and co-op players still build the same floor from the same seed.
+ */
+function placeExtras(map: DungeonMap, spec: FloorSpec, f: { rooms: Room[]; small: Set<number>; start: Room; end: Room; sroom: Room | null; edges: [number, number][] }) {
+  const r5 = rng(spec.seed * 7919 + spec.floor * 104729 + 577215)
+  const pick = <X>(xs: X[]) => xs[Math.floor(r5() * xs.length)]
+  const W = map.w
+  const H = map.h
+  const tiles = compose(map)
+  const at = (x: number, y: number) => (x < 0 || y < 0 || x >= W || y >= H ? T.Void : tiles[y * W + x])
+  const ground = (x: number, y: number) => at(x, y) === T.Floor || at(x, y) === T.Grass
+  const hard = (p: Prop) => p.kind === 'tree' || p.kind === 'tree2' || p.kind === 'rock'
+  const solid = () => new Set(map.props.filter(hard).map((p) => `${p.x},${p.y}`))
+  const inRoom = (rm: Room, x: number, y: number) => x >= rm.x && x < rm.x + rm.w && y >= rm.y && y < rm.y + rm.h
+  const roomOf = (x: number, y: number) => f.rooms.find((rm) => inRoom(rm, x, y))
+  const big = f.rooms.filter((rm) => !f.small.has(rm.cell))
+  // rooms already given a job: the start, the stairs, the special room, the cage and its key
+  const taken = new Set<Room>([f.start, f.end])
+  if (f.sroom) taken.add(f.sroom)
+  for (const e of map.entities)
+    if (e.kind === 'prison' || e.holdsKey) {
+      const rm = roomOf(e.x, e.y)
+      if (rm) taken.add(rm)
+    }
+  const reserved = new Set<string>() // the stall and its rug
+  const busy = () => {
+    const s = new Set([...map.entities.map((e) => `${e.x},${e.y}`), ...map.props.filter(hard).map((p) => `${p.x},${p.y}`)])
+    for (const k of reserved) s.add(k)
+    return s
+  }
+  const spotIn = (rm: Room, pad = 1) => {
+    const occ = busy()
+    for (let i = 0; i < 60; i++) {
+      const x = rm.x + pad + Math.floor(r5() * Math.max(1, rm.w - 2 * pad))
+      const y = rm.y + pad + Math.floor(r5() * Math.max(1, rm.h - 2 * pad))
+      if (at(x, y) === T.Floor && !occ.has(`${x},${y}`)) return { x, y }
+    }
+    return null
+  }
+  const add = (e: Omit<Entity, 'id'>) => map.entities.push({ id: uid(), ...e })
+  // corridor distances between rooms, from any room
+  const hops = (from: Room) => {
+    const d = new Map<number, number>([[from.cell, 0]])
+    const q = [from.cell]
+    for (let i = 0; i < q.length; i++)
+      for (const [a, b] of f.edges)
+        for (const [p, n] of [
+          [a, b],
+          [b, a],
+        ])
+          if (p === q[i] && !d.has(n)) {
+            d.set(n, d.get(q[i])! + 1)
+            q.push(n)
+          }
+    return d
+  }
+  const fromStart = hops(f.start)
+  const fromEnd = hops(f.end)
+  const deep = spec.floor >= 2
+
+  // Kecleon's shop: a stall against the top wall of a plain room and a rug in front of it. The
+  // stall is solid, so it may only stand where it cuts nothing off; the room is kept peaceful.
+  if (r5() < (deep ? 0.45 : 0.2)) {
+    const s0 = map.entities.find((e) => e.kind === 'start')
+    const reach = (shut: Set<string>) => {
+      if (!s0) return 0
+      const rocks = solid()
+      const seen = new Set<string>([`${s0.x},${s0.y}`])
+      const q = [[s0.x, s0.y]]
+      for (let i = 0; i < q.length; i++) {
+        const [x, y] = q[i]
+        for (const [dx, dy] of [
+          [1, 0],
+          [-1, 0],
+          [0, 1],
+          [0, -1],
+        ]) {
+          const k = `${x + dx},${y + dy}`
+          const t = at(x + dx, y + dy)
+          if (seen.has(k) || shut.has(k) || rocks.has(k) || !(t === T.Floor || t === T.Grass || t === T.Sand)) continue
+          seen.add(k)
+          q.push([x + dx, y + dy])
+        }
+      }
+      return seen.size
+    }
+    const all = reach(new Set())
+    const rooms = big.filter((rm) => !taken.has(rm) && !rm.cavern && rm.w >= 7 && rm.h >= 6).sort(() => r5() - 0.5)
+    shop: for (const rm of rooms) {
+      const sy = rm.y + 2
+      for (const sx of [rm.x + Math.floor(rm.w / 2), rm.x + 2, rm.x + rm.w - 3]) {
+        const stall: string[] = []
+        const rug: string[] = []
+        let ok = true
+        for (let y = sy - 2; y <= sy && ok; y++) for (let x = sx - 1; x <= sx + 1 && ok; x++) (ok = ground(x, y)), stall.push(`${x},${y}`)
+        for (let y = sy + 1; y <= sy + 3 && ok; y++) for (let x = sx - 2; x <= sx + 2 && ok; x++) (ok = inRoom(rm, x, y) && ground(x, y)), rug.push(`${x},${y}`)
+        if (!ok) continue
+        const rocks = solid()
+        const open = stall.filter((k) => !rocks.has(k)).length
+        if (reach(new Set(stall)) !== all - open) continue
+        // the room is the shop's now: no enemies, traps or pots in it, and nothing on the stall or rug
+        const mine = new Set([...stall, ...rug])
+        map.entities = map.entities.filter((e) => !(inRoom(rm, e.x, e.y) && (e.kind === 'enemy' || e.kind === 'trap' || mine.has(`${e.x},${e.y}`))))
+        map.props = map.props.filter((p) => !mine.has(`${p.x},${p.y}`))
+        for (const k of mine) reserved.add(k)
+        add({ kind: 'shop', x: sx, y: sy, dex: KECLEON })
+        taken.add(rm)
+        break shop
+      }
+    }
+  }
+
+  // a pack: a fully evolved leader and minions from its own line, in a big room of their own
+  if (spec.packs?.length && r5() < (deep ? 0.85 : 0.5)) {
+    const rooms = big.filter((rm) => !taken.has(rm) && rm.w * rm.h >= 48).sort((a, b) => b.w * b.h - a.w * a.h + (r5() - 0.5) * 30)
+    const rm = rooms[0]
+    if (rm) {
+      const pk = pick(spec.packs)
+      map.entities = map.entities.filter((e) => !(e.kind === 'enemy' && inRoom(rm, e.x, e.y)))
+      const L = spotIn(rm, 2) ?? spotIn(rm, 1)
+      if (L) {
+        add({ kind: 'enemy', ...L, dex: pk.leader, level: spec.levels[1] + 2, pack: 1, leader: true })
+        for (const dex of pk.minions) {
+          // minions stand around their leader, as close as the room allows
+          let p: { x: number; y: number } | null = null
+          for (let i = 0; i < 30 && !p; i++) {
+            const x = L.x + Math.round((r5() - 0.5) * 6)
+            const y = L.y + Math.round((r5() - 0.5) * 4)
+            if (inRoom(rm, x, y) && at(x, y) === T.Floor && !busy().has(`${x},${y}`)) p = { x, y }
+          }
+          p ??= spotIn(rm, 1)
+          if (p) add({ kind: 'enemy', ...p, dex, level: spec.levels[0] + Math.floor(r5() * (spec.levels[1] - spec.levels[0] + 1)), pack: 1 })
+        }
+        taken.add(rm)
+      }
+    }
+  }
+
+  // a switch: the stairs are sealed until someone steps on it, in a room far from them
+  if (r5() < (deep ? 0.35 : 0.2)) {
+    const rooms = f.rooms.filter((rm) => rm !== f.start && rm !== f.end && !map.entities.some((e) => e.kind === 'shop' && inRoom(rm, e.x, e.y)))
+    rooms.sort((a, b) => (fromEnd.get(b.cell) ?? 0) - (fromEnd.get(a.cell) ?? 0) + (r5() - 0.5))
+    for (const rm of rooms.slice(0, 3)) {
+      const p = spotIn(rm, 1)
+      if (!p) continue
+      add({ kind: 'switch', ...p })
+      map.sealed = true
+      break
+    }
+  }
+
+  // a treasure room: a dead end holding two chests and a crate (now and then a big chest instead)
+  if (r5() < (deep ? 0.55 : 0.4)) {
+    const leaf = (rm: Room) => f.edges.filter(([a, b]) => a === rm.cell || b === rm.cell).length === 1
+    const pool = big.filter((rm) => !taken.has(rm))
+    const rooms = [...pool.filter(leaf), ...pool.filter((rm) => !leaf(rm))]
+    const rm = rooms.length ? (rooms.length > 1 && r5() < 0.3 ? rooms[1] : rooms[0]) : null
+    if (rm) {
+      const bigOne = r5() < 0.15
+      for (const extra of [{}, bigOne ? { big: true } : {}, { free: true }]) {
+        const p = spotIn(rm, 1)
+        if (p) add({ kind: 'chest', ...p, ...extra })
+      }
+      taken.add(rm)
+    }
+  }
+
+  // someone to talk to, in a room near the start where you'll meet them
+  const talkers = TALKERS[spec.theme]
+  if (talkers && r5() < 0.6) {
+    const rooms = f.rooms
+      .filter((rm) => rm !== f.start && !map.entities.some((e) => (e.kind === 'shop' || e.leader) && inRoom(rm, e.x, e.y)))
+      .sort((a, b) => (fromStart.get(a.cell) ?? 9) - (fromStart.get(b.cell) ?? 9) + (r5() - 0.5) * 1.5)
+    for (const rm of rooms.slice(0, 3)) {
+      const p = spotIn(rm, 1)
+      if (!p) continue
+      add({ kind: 'talker', ...p, dex: pick(talkers) })
+      break
+    }
+  }
 }
 
 /**

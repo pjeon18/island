@@ -1,10 +1,12 @@
 // The dungeon (dungeon.html), played in real time.
 //
 // A run is three generated floors (gen.ts) and then the dungeon's hand-made map,
-// where the boss waits. You steer the lead with WASD or the arrow keys; it
-// attacks the nearest enemy on its own. 1 fires a stronger shot, 2 a burst,
-// Space dashes, Q eats a berry, E uses an Elixir, Tab switches who you steer.
-// The other two follow and fight on their own, finding their way around walls.
+// where the boss waits. You steer the lead with WASD or the arrow keys. Keys 1 to 4
+// use its four moves (src/moves.ts), each with its own cooldown; it never attacks
+// on its own. Space dashes, Q eats a berry, E uses an Elixir, Tab switches who you
+// steer. The other two follow and use their moves one at a time, finding their way
+// around walls. Every enemy attack is drawn first as a red outline of its reach
+// (Dungeon v3, 2026-12-01), and only lands inside it.
 //
 // Stairs are checkpoints: they heal everyone, revive anyone fainted and save the run,
 // so a run can be left and picked up at the next break. A miniboss guards the
@@ -25,13 +27,18 @@
 import './play.css'
 import { audioState, click, hitSound, initAudio, musicTrack, sfx, wantsMusic } from '../audio'
 import { effectiveness, MOVES } from '../battle'
-import { BALLS, Ball, DEEP, DUNGEON_SHELLS_DAY, Game, ISLANDS, IslandId, Roster, SAVE_KEY, dayKey, loadSave } from '../game'
+import { BALLS, Ball, DEEP, DUNGEON_SHELLS_DAY, Game, ISLANDS, IslandId, Mon, Roster, SAVE_KEY, dayKey, expToNext, loadSave } from '../game'
 import { Light, applyLighting, normalMapFor } from '../lighting'
 import { Species, dirFrom, drawFrame, frameAt, loadManifest, loadSpecies } from '../sprites'
 import { generateFloor } from './gen'
+import { BUFF_SEC, GUARD_K, HEAL_SELF, HEAL_TEAM, LANE_W, MOVES as MOVE_LIST, Move, POWER_UP, REACH, STAB, Status, TEAM_REACH, learnable, moveLine, movesFor, reachWord, statusOf } from '../moves'
 import { loadNature } from '../nature'
 import '../cursors'
 import { DungeonMap, Entity, Modifier, OUTDOOR, T, TILE, TrapKind, bakeMap, cageTones, walkableTile } from './map'
+// the dungeon's pieces and each place's light (2026-12-01 art pass; see docs/DUNGEON_V3_ART.md)
+import { cageBox, drawBoulder, drawCageBack, drawCageFront, drawCageLock, drawDoor, drawGate, drawLiquidLife, drawStairs, drawSwitch, drawThingArt, drawTrapArt, flameFrame, leverArt, runItemIcon, shopRug, shopStall, shrineArt, slickTile, wetLayer } from './art'
+import { KECLEON, PACKS, SHOP, SHOP_LINES, SUN as SUN_K, TALK, direction } from './content'
+import { themeLight } from './map'
 import { type Event as NetEvent, type Hello, type Input, type Net, type Snap, type Start, type TeamMon, connectRoom, makeRoomCode } from './net'
 // the outdoor explorations draw Flurmimon's pieces, so the atlas loads before any floor is baked
 await loadNature()
@@ -94,40 +101,46 @@ const COL: Record<string, string> = {
 type Role = 'fighter' | 'caster' | 'flier' | 'brute' | 'phantom' | 'hunter'
 
 /**
- * Moves (2026-11-18, Paul: "one default normal attack, two special attacks, and that's it per
- * Pokémon"): 1 is a normal attack (hold it to keep attacking), 2 is the Pokémon's strong typed
- * move, 3 its burst around it. Each special has its own cooldown (SPECIAL_A_CD, SPECIAL_B_CD) shown
- * on its button, and the buttons can be clicked. The Pokémon you steer attacks only when you press;
- * the others fight on their own. Every special leaves its type's status:
+ * Four moves (Dungeon v3, 2026-12-01, Paul: "too much spamming and too much chaos"): every
+ * Pokémon knows four moves from src/moves.ts, on keys 1 to 4 (hold a key to use it each time it
+ * comes back), each with its own cooldown, reach and shape. The Pokémon you steer attacks only
+ * when you press; the others use one move at a time (followerFight). A move leaves its type's
+ * status at the move's own strength:
  * - burn (fire) and poison (poison, bug) hurt over time;
  * - paralysis (electric) and slow (water) halve how fast it moves and winds up;
  * - freeze (ice) stops it for a moment, then slows it;
  * - sleep (grass, psychic, fairy) stops it until something hits it;
- * - stagger (every other type) knocks it back and breaks what it was doing: a wind-up, a brute's
- *   curl, a dive or pounce, and it pulls a faded ghost back into view.
- * A burst (move 2) leaves 60% of the status on everything it hits. Bosses and minibosses can't be
- * put to sleep, frozen or staggered, and other statuses last half as long on them.
+ * - stagger (every other type) knocks it back and breaks what it was doing: a wind-up (its red
+ *   outline goes with it), a brute's curl, a dive or pounce, and it pulls a faded ghost back into view.
+ * Bosses and minibosses can't be put to sleep, frozen or staggered, and other statuses last half
+ * as long on them.
  */
-type Status = 'burn' | 'poison' | 'para' | 'freeze' | 'slow' | 'sleep' | 'stagger'
-const STATUS: Record<string, Status> = {
-  fire: 'burn', poison: 'poison', bug: 'poison', electric: 'para', ice: 'freeze', water: 'slow', grass: 'sleep', psychic: 'sleep', fairy: 'sleep',
-}
-const statusOf = (type: string): Status => STATUS[type] ?? 'stagger'
-const STATUS_WORD: Record<Status, string> = { burn: 'Burns', poison: 'Poisons', para: 'Paralyzes', freeze: 'Freezes', slow: 'Slows', sleep: 'Sleep', stagger: 'Staggers' }
 const STATUS_POP: Record<Status, [string, string]> = {
   burn: ['Burned', '#ff9a50'], poison: ['Poisoned', '#c070e8'], para: ['Paralyzed', '#ffe040'], freeze: ['Frozen', '#a8f0ff'], slow: ['Slowed', '#70b8ff'], sleep: ['Asleep', '#c8b8ff'], stagger: ['Staggered', '#f0f0f0'],
 }
-// the same colours, dark enough to read on the white move cards
-const STATUS_INK: Record<Status, string> = { burn: '#c8501e', poison: '#8a3cb0', para: '#9a7a00', freeze: '#2a88b8', slow: '#2a68b8', sleep: '#6a58b8', stagger: '#6a5a4a' }
-const NORMAL_CD = 0.55 // seconds between normal attacks
-const SPECIAL_A_CD = 2.5 // the strong typed move
-const SPECIAL_B_CD = 5 // the burst
-/** Leave a status on an enemy, `k` of its full length (1 for move 1, 0.6 for a burst). */
-function applyStatus(from: Actor, to: Actor, type: string, k: number) {
+const GCD = 0.3 // after any move, a short lockout so one press never fires two
+const SHOT_SPEED = 230 // your shots, px a second
+/** A follower's rest after each move, so it uses one at a time and never spams. */
+const FOLLOW_REST = [1.3, 1.9]
+/** How long a follower takes to notice a red outline it stands in (it doesn't dodge perfectly). */
+const FOLLOW_NOTICE = 0.18
+/**
+ * Calmer fights (Dungeon v3): an ordinary enemy needs an attack token to wind up, and at most
+ * TOKENS enemies (bosses and minibosses count but never wait) wind up at once within TOKEN_NEAR of
+ * the one it is after. The rest hold back at their reach plus HOLD_BACK until one lands.
+ */
+const TOKENS = 2
+const TOKEN_NEAR = 150
+const HOLD_BACK = 16
+/** Leave a status on an enemy, `k` of its full length (a move's status strength). */
+function applyStatus(from: Actor, to: Actor, type: string, k: number, st: Status = statusOf(type)) {
   if (to.side !== 'foe' || to.dead) return
-  const st = statusOf(type)
   const big = to.boss || to.mini
   if (big && (st === 'sleep' || st === 'stagger' || st === 'freeze')) return
+  // a knock-back has no length: a weaker move only sometimes staggers
+  if (st === 'stagger' && Math.random() >= k) return
+  // its word shows only when the status is new, not each time a move tops it up (v3: fewer words in a fight)
+  const fresh = st === 'stagger' || !(st === 'burn' ? to.burn : st === 'poison' ? to.poison : st === 'para' ? to.para : st === 'slow' ? to.slow : st === 'freeze' ? to.frozen : to.sleep)
   const len = k * (big ? 0.5 : 1)
   if (st === 'burn') to.burn = Math.max(to.burn, 4 * len)
   if (st === 'poison') to.poison = Math.max(to.poison, 7 * len)
@@ -140,13 +153,14 @@ function applyStatus(from: Actor, to: Actor, type: string, k: number) {
   }
   if (st === 'sleep') to.sleep = Math.max(to.sleep, 3 * len)
   if (st === 'freeze' || st === 'sleep' || st === 'stagger') {
-    // whatever it was doing stops
+    // whatever it was doing stops, and the red outline it was drawing goes with it
     to.wind = 0
     to.windOn = undefined
     to.charge = undefined
     to.still = 0
     to.brace = 0
     if (to.hide > 0) to.hide = 0
+    dropWarnings(to)
   }
   if (st === 'stagger') {
     const d = dist(from, to) || 1
@@ -156,7 +170,7 @@ function applyStatus(from: Actor, to: Actor, type: string, k: number) {
     to.cd = Math.max(to.cd, 0.8)
   }
   const [word, col] = STATUS_POP[st]
-  pops.push({ x: to.x, y: to.y - 34, text: word, t: 0, col })
+  if (fresh) pops.push({ x: to.x, y: to.y - 34, text: word, t: 0, col })
 }
 /** Burn and poison tick twice a second, scaled by the attack of whoever left them. */
 function updateStatus(f: Actor, dt: number) {
@@ -227,6 +241,8 @@ interface Actor {
   lunge: number // a melee attack's short lunge (drawn only)
   roam?: boolean // Restless: awake, but not chasing until someone comes near
   house?: boolean // one of a monster house's sleepers
+  pack?: number // v3: one of a pack (they wake together)
+  leader?: boolean // v3: the pack's leader (stronger, drops a chest)
   alt: number // which move of its kit a boss or miniboss uses next
   svx: number // momentum on slick ice
   svy: number
@@ -241,9 +257,14 @@ interface Actor {
   braceCd: number
   hide: number // a phantom's seconds faded out (it can't be hit or targeted)
   trick: number // seconds until its role move (dive, pounce, fade, charged shot) is ready
-  cdA: number // your Pokémon's strong move: seconds until it is ready
-  cdB: number // and its burst
-  gcd: number // a short lockout after a move, so one press never fires twice
+  moves: Move[] // your Pokémon's four moves (src/moves.ts); empty for enemies
+  mcd: number[] // seconds until each of the four is ready again
+  gcd: number // a short lockout after a move, so one press never fires twice (a follower's rest)
+  miss: number // seconds of the "Too far" note, so a held key doesn't repeat it
+  lastBy?: Actor // a foe: the last of your side to hit it (it gets the most EXP)
+  expNow?: number // host: a friend's Pokémon's EXP into its level (TeamMon.exp), so its level-ups show here
+  buff: number // seconds left of a support move's attack lift (Work Up, Bulk Up, Dragon Dance, Nasty Plot)
+  ward: number // seconds left of a support move's guard (Aurora Veil, Light Screen, Wide Guard, Iron Defense)
   burn: number // status seconds left (see STATUS)
   poison: number
   para: number
@@ -265,6 +286,8 @@ interface Shot {
   type: string
   life: number
   status?: number // a move's status strength, applied where the shot lands
+  drain?: number // a draining move heals its user by this share of the damage
+  fx?: boolean // an enemy's shot streaking down its warned lane: drawn only (the lane did the hitting)
 }
 interface Pop {
   x: number
@@ -286,6 +309,7 @@ interface Warning {
   at: number // lands at this many seconds
   col: string
   land: () => void
+  from?: Actor // whose attack it is: it goes if that one faints, or is staggered, frozen or put to sleep
 }
 interface Trap {
   kind: TrapKind
@@ -317,6 +341,7 @@ interface Run {
   items: Items
   hp: Record<string, number> // HP fraction by save id
   found: string[] // loot lines, for the end screen
+  got?: Record<string, number> // what the run found for the island, by item id: the end screen's pictures (2026-12-01)
   opened?: string[] // pots and chests already opened (Thing.key)
   brought?: number // island berries brought in (Start over keeps them)
   deep?: number // a cleared run's special Pokémon, waiting for its one throw
@@ -420,7 +445,18 @@ interface Guest {
   heard: number
   lead: number // the actor id the guest steers right now
   charged: boolean
+  cid?: string // their browser (Hello.cid), to find them again after a reload
 }
+/** This browser's id for co-op, kept across reloads. */
+const coopId = (() => {
+  try {
+    let c = localStorage.getItem('island-coop-id')
+    if (!c) localStorage.setItem('island-coop-id', (c = Math.random().toString(36).slice(2, 10)))
+    return c
+  } catch {
+    return ''
+  }
+})()
 const guests = new Map<string, Guest>()
 const gone = new Map<string, Guest>() // host: guests who went quiet; they rejoin if they speak again
 const MAX_GUESTS = 3
@@ -429,6 +465,8 @@ let guestLeadId = -1 // guest: your lead actor
 let coop = false // host: guests started the run with you (enemies are tougher)
 let coopGuests = 0 // host: how many
 const mine = new Set<number>() // guest: actor ids you control
+const guestMoves = new Map<number, string[]>() // guest: the four moves each of yours knows (Start.moves)
+const guestMons = new Map<number, string>() // guest: your actor id → its id in your save (for EXP)
 let guestActs: string[] = [] // guest: button presses to send
 let heardAt = performance.now() // co-op: the last message from the other player (a closed tab can take a while to report)
 let hostPeer = '' // guest: the host's peer id (only the host leaving ends the run)
@@ -463,29 +501,34 @@ addEventListener('storage', (e) => {
 // a boss has five times a turn-based guardian's HP: in real time a whole party hits it at once,
 // and it should last long enough to show all three phases (D-F3, about 40 seconds).
 // A miniboss has eight times a normal enemy's HP and full attack (about 15 seconds).
-const BOSS_HP = 19
+// v3: the party's moves come one at a time now (the steered one only when you press, followers
+// with a rest between), so the boss has a little less to last about a minute
+const BOSS_HP = 15
 const MINI_HP = 30
 const statsFor = (level: number, boss: boolean, mini = false) =>
   boss ? { hp: Math.round((60 + level * 10) * BOSS_HP), atk: (10 + level * 2.2) * 0.75 } : mini ? { hp: (20 + level * 3) * MINI_HP, atk: 8 + level * 2 } : { hp: 20 + level * 3, atk: 8 + level * 2 }
 
-// your Pokémon are outnumbered on every floor, so they take more to bring down
+// your Pokémon are outnumbered on every floor, so they take more to bring down. Since v3 the
+// reach lives in the moves (a close move hits harder than a far one), not in the species, so the
+// old melee bonus is gone
 const PARTY_HP = 1.6
-// melee types stand in harm's way for 20 px of reach against 74, so they hit harder and take more (D-F2)
-const MELEE_ATK = 1.4
-const MELEE_HP = 1.2
-// ordinary enemies: before the roles a room melted in about a second, too fast for anything to read (2026-11-12)
-const FOE_HP = 3
+// ordinary enemies: before the roles a room melted in about a second, too fast for anything to
+// read (2026-11-12). v3 has fewer of them a room and they wait out their cooldowns, so each lasts
+// long enough to strike two or three times and hits a little harder (FOE_ATK)
+const FOE_HP = 6
+const FOE_ATK = 1.2
 const shoots = (types: string[]) => types.some((t) => RANGED.has(t))
-function makeActor(side: Actor['side'], dex: number, level: number, sp: Species, types: string[], name: string, x: number, y: number, boss = false, mini = false): Actor {
+function makeActor(side: Actor['side'], dex: number, level: number, sp: Species, types: string[], name: string, x: number, y: number, boss = false, mini = false, chosen?: string[]): Actor {
   const st = statsFor(level, boss, mini)
-  if (side === 'you') {
-    st.hp = Math.round(st.hp * PARTY_HP * (shoots(types) ? 1 : MELEE_HP))
-    if (!shoots(types)) st.atk *= MELEE_ATK
-  }
+  if (side === 'you') st.hp = Math.round(st.hp * PARTY_HP)
+  const moves = side === 'you' ? movesFor(types, level, chosen) : []
   // an ordinary enemy fights by its role, and lasts long enough for the role to show
   const plain = side === 'foe' && !boss && !mini
   const role = plain ? roleOf(types) : 'fighter'
-  if (plain) st.hp = Math.round(st.hp * FOE_HP)
+  if (plain) {
+    st.hp = Math.round(st.hp * FOE_HP)
+    st.atk *= FOE_ATK
+  }
   return {
     role,
     shoots: plain ? role === 'caster' || role === 'phantom' : shoots(types),
@@ -495,9 +538,12 @@ function makeActor(side: Actor['side'], dex: number, level: number, sp: Species,
     braceCd: 0,
     hide: 0,
     trick: 1 + Math.random() * 2,
-    cdA: 0,
-    cdB: 0,
+    moves,
+    mcd: moves.map(() => 0),
     gcd: 0,
+    miss: 0,
+    buff: 0,
+    ward: 0,
     burn: 0,
     poison: 0,
     para: 0,
@@ -650,29 +696,37 @@ function nearest(from: { x: number; y: number }, xs: Actor[], within = Infinity)
 
 // ---------- combat ----------
 const ranged = (a: Actor) => a.shoots
-const range = (a: Actor) => (a.boss ? 26 : a.mini ? 22 : ranged(a) ? 74 : 20)
+// how close an enemy comes to strike: a blow is a circle just in front of it, a shot a long lane
+const range = (a: Actor) => (a.boss ? 26 : a.mini ? 22 : ranged(a) ? 72 : 18)
 const bestType = (a: Actor, d: Actor) => a.types.reduce((b, t) => (effectiveness(t, d.types) > effectiveness(b, d.types) ? t : b), a.types[0] ?? 'normal')
-function hit(from: Actor, to: Actor, mult: number, type: string): boolean {
-  if (to.dead || to.dash > 0 || to.guard > 0 || to.hide > 0) return false
+/** Land a hit; returns the damage (0 when it can't land: a dash, a guard, a faded ghost). */
+function hit(from: Actor, to: Actor, mult: number, type: string): number {
+  if (to.dead || to.dash > 0 || to.guard > 0 || to.hide > 0) return 0
   const eff = effectiveness(type, to.types)
   // a hunter bites harder at a Pokémon below a third of its health
   if (from.role === 'hunter' && from.side === 'foe' && to.hp < to.maxHp / 3) mult *= 1.5
   const braced = to.brace > 0
   if (braced) mult *= 0.3
+  if (from.side === 'you' && to.side === 'foe') to.lastBy = from
+  // a support move's lift and guard (v3)
+  if (from.buff > 0) mult *= POWER_UP
+  if (to.ward > 0) mult *= GUARD_K
+  // Castform's sunshine (2026-12-01): fire moves are stronger and water moves weaker, for both sides
+  if (sunny()) mult *= SUN_K[type as keyof typeof SUN_K] ?? 1
   const dmg = Math.max(1, Math.round(from.atk * 0.5 * mult * (eff || 0.25) * (0.9 + Math.random() * 0.2)))
   hurt(to, dmg, braced ? '#8a9ab8' : eff > 1 ? '#ffe040' : eff < 1 ? '#c8c8c8' : '#ffffff')
   // a soft knock when your side lands a hit: full for the Pokémon you steer, softer for the rest,
   // a little lower and fuller for a strong move or a super-effective one (2026-11-19, Paul)
   if (from.side === 'you') hitSound(from === party[lead] ? 1 : 0.45, mult >= 1.5 || eff > 1)
-  if (eff > 1 && Math.random() < 0.5) toast("It's super effective!", true)
   // a brute curls up once it's hit, then rolls out when it uncurls
   if (to.role === 'brute' && to.side === 'foe' && !braced && to.braceCd <= 0 && !to.dead && !to.charge) {
     to.brace = 1.5
     to.braceCd = 6.5
     to.wind = 0
     pops.push({ x: to.x, y: to.y - 30, text: to.types.includes('steel') ? 'Harden' : 'Defense Curl', t: 0, col: '#c8d4ec' })
+    dropWarnings(to)
   }
-  return true
+  return dmg
 }
 function hurt(to: Actor, dmg: number, col = '#ffffff') {
   if (to.dead || to.guard > 0) return
@@ -687,40 +741,339 @@ function hurt(to: Actor, dmg: number, col = '#ffffff') {
   pops.push({ x: to.x + (Math.random() - 0.5) * 6, y: to.y - 24, text: String(dmg), t: 0, col })
   if (to.hp === 0) faint(to)
 }
-function attack(a: Actor, target: Actor, mult = 1, label?: string, status = 0) {
-  const type = bestType(a, target)
-  a.hop = 0.3
-  if (!ranged(a) && !a.boss && !a.mini) a.lunge = 0.2
-  a.dir = dirFrom(target.x - a.x, target.y - a.y)
-  if (label) pops.push({ x: a.x, y: a.y - 30, text: label, t: 0, col: COL[type] ?? '#fff' })
-  if (ranged(a) && !a.boss && !a.mini) {
-    const d = dist(a, target) || 1
-    shots.push({ x: a.x, y: a.y - 9, vx: ((target.x - a.x) / d) * 150, vy: ((target.y - a.y) / d) * 150, side: a.side, from: a, mult, type, life: 0.9, status })
-  } else if (hit(a, target, mult, type) && status) applyStatus(a, target, type, status)
-}
-function burst(a: Actor, mult: number, radius: number, label: string, at = { x: a.x, y: a.y }) {
-  const type = a.types[0] ?? 'normal'
-  if (label) pops.push({ x: a.x, y: a.y - 30, text: label, t: 0, col: COL[type] ?? '#fff' })
-  rings.push({ x: at.x, y: at.y - 4, r: 0, max: radius, col: COL[type] ?? '#fff', t: 0 })
-  for (const f of a.side === 'you' ? foes : party) {
-    if (f.dead || dist(at, f) >= radius) continue
-    // a burst reaches into a faded ghost and pulls it back into view
-    if (a.side === 'you' && f.hide > 0) f.hide = 0
-    if (hit(a, f, mult, bestType(a, f)) && a.side === 'you') applyStatus(a, f, type, 0.6)
+// ---------- your moves (src/moves.ts) ----------
+/** How far past its feet a body still counts for reach: a boss is big. */
+const body = (a: Actor) => (a.boss ? 12 : a.mini ? 8 : 4)
+/** The nearest foe (not faded) within reach r of a, counting its body, `slack` px more for aiming. */
+function inReach(a: Actor, r: number, slack = 0) {
+  let best: Actor | null = null
+  let bd = Infinity
+  for (const f of foes) {
+    if (f.dead || f.hide > 0) continue
+    const d = dist(a, f)
+    if (d <= r + body(f) + slack && d < bd) {
+      bd = d
+      best = f
+    }
   }
+  return best
 }
+/** Where a lane from (x, y) along (ux, uy) stops: at its length, or at the first wall (water lets it pass). */
+function laneEnd(x: number, y: number, ux: number, uy: number, len: number) {
+  let s = 0
+  while (s < len) {
+    const n = Math.min(len, s + 4)
+    const tile = baked.at(Math.floor((x + ux * n) / TILE), Math.floor((y + uy * n) / TILE))
+    if (!walkableTile(tile) && tile !== T.Water) break
+    s = n
+  }
+  return { x: x + ux * s, y: y + uy * s }
+}
+/** A lane's streak, drawn for a moment over the light (yours and your friends'). */
+let beams: { x: number; y: number; x2: number; y2: number; w: number; col: string; t: number }[] = []
+const BEAM_LIFE = 0.28
+/** Missed for want of reach: the move's button flashes, and a quiet note shows once in a while. */
+let missAt = -10
+let missSlot = -1
+function tooFar(a: Actor, i: number) {
+  if (a === party[lead]) {
+    missAt = time
+    missSlot = i
+  }
+  if (a.miss > 0) return
+  a.miss = 0.8
+  pops.push({ x: a.x, y: a.y - 30, text: 'Too far', t: 0, col: '#c8c8c8' })
+}
+/** The steered lead's hits name how well they landed, at the first one it hit. */
+function effPop(a: Actor, to: Actor, type: string) {
+  if (!leads().includes(a)) return
+  const eff = effectiveness(type, to.types)
+  if (eff === 1) return
+  pops.push({ x: to.x, y: to.y - 40, text: eff > 1 ? 'Super effective!' : eff === 0 ? 'No effect' : 'Not very effective', t: 0, col: eff > 1 ? '#ffe040' : '#c8c8c8' })
+}
+/**
+ * Use move i of a's four (keys 1 to 4, or a follower's choice): a jab strikes the nearest foe in
+ * reach (nothing happens if none is), a lane and a shot go toward the nearest foe in reach or the
+ * way it faces, a burst hits everything around it. Returns whether it was used.
+ */
+function useMove(a: Actor, i: number, pick?: Actor | null, held = false): boolean {
+  const m = a.moves[i]
+  if (!m || a.dead || a.sleep > 0 || (a.mcd[i] ?? 0) > 0 || a.gcd > 0) return false
+  const R = REACH[m.reach]
+  const t = pick && !pick.dead ? pick : inReach(a, R, m.shape === 'jab' || m.shape === 'burst' ? 0 : 24)
+  if (m.shape === 'jab' && (!t || dist(a, t) > R + body(t) + 2)) {
+    // a held key waits quietly until someone is in reach; a fresh press says it was too far
+    if (!held) tooFar(a, i)
+    return false
+  }
+  if (m.shape === 'support') return support(a, i, m, held)
+  // a fresh press of a lane, shot or burst goes the way it faces; a held one waits for a target
+  if (held && !t) return false
+  const d = t ? dist(a, t) || 1 : 1
+  const [ux, uy] = t ? [(t.x - a.x) / d, (t.y - a.y) / d] : DIRV[a.dir] ?? [0, 1]
+  if (t) a.dir = dirFrom(ux, uy)
+  a.mcd[i] = m.cd
+  a.gcd = GCD
+  a.hop = 0.3
+  const col = COL[m.type] ?? '#fff'
+  // no name over the Pokémon: the move's button already shows what went (it cools down), and fewer
+  // words make a calmer fight. Its colour, and how well it landed, show where it hits
+  const k = m.power * (a.types.includes(m.type) ? STAB : 1)
+  let dealt = 0
+  let first: Actor | null = null
+  const strike = (f: Actor) => {
+    const dmg = hit(a, f, k, m.type)
+    if (!dmg) return
+    dealt += dmg
+    first ??= f
+    if (m.status) applyStatus(a, f, m.type, m.status)
+  }
+  if (m.shape === 'jab') {
+    a.lunge = 0.2
+    rings.push({ x: t!.x, y: t!.y - 4, r: 0, max: 10, col, t: 0 })
+    strike(t!)
+  } else if (m.shape === 'burst') {
+    rings.push({ x: a.x, y: a.y - 4, r: 0, max: R, col, t: 0 })
+    for (const f of foes) {
+      if (f.dead || !inOval(f, a.x, a.y, R + body(f))) continue
+      if (f.hide > 0) f.hide = 0 // a burst reaches into a faded ghost and pulls it back into view
+      strike(f)
+    }
+  } else if (m.shape === 'lane') {
+    a.lunge = 0.2
+    const end = laneEnd(a.x, a.y, ux, uy, R)
+    beams.push({ x: a.x, y: a.y, x2: end.x, y2: end.y, w: LANE_W, col, t: 0 })
+    for (const f of foes) if (!f.dead && f.hide <= 0 && distToSeg(f, a, end) <= LANE_W + body(f)) strike(f)
+  } else shots.push({ x: a.x, y: a.y - 9, vx: ux * SHOT_SPEED, vy: uy * SHOT_SPEED, side: 'you', from: a, mult: k, type: m.type, life: R / SHOT_SPEED, status: m.status, drain: m.drain })
+  if (first) effPop(a, first, m.type)
+  if (m.drain && dealt && !a.dead) a.hp = Math.min(a.maxHp, a.hp + Math.round(dealt * m.drain))
+  return true
+}
+/**
+ * A follower's next move against `foe`: the one that hits hardest for its type matchup (a
+ * super-effective move first, never one with no effect), a burst only when two or more are near,
+ * and a move still cooling counts for less. `want` is the distance to keep for it.
+ */
+function followPlan(p: Actor, foe: Actor): { i: number; want: number } {
+  let best = 0
+  let score = -1
+  p.moves.forEach((m, i) => {
+    const eff = effectiveness(m.type, foe.types)
+    if (eff === 0 || m.shape === 'support') return
+    let s = m.power * eff * (p.types.includes(m.type) ? STAB : 1)
+    if (m.shape === 'burst') {
+      const n = foes.filter((f) => !f.dead && f.awake && f.hide <= 0 && inOval(f, p.x, p.y, REACH[m.reach] + 24)).length
+      s *= n >= 2 ? 0.8 * n : 0.4
+    }
+    s /= 1 + p.mcd[i]
+    if (s > score) {
+      score = s
+      best = i
+    }
+  })
+  const m = p.moves[best]
+  const R = m ? REACH[m.reach] : REACH.close
+  return { i: best, want: !m || m.shape === 'support' ? 30 : m.shape === 'burst' ? R * 0.6 : m.reach === 'close' ? R - 2 : R * 0.75 }
+}
+/** Your side within TEAM_REACH of a: whoever a support move for the team reaches. */
+const teamOf = (a: Actor) => party.filter((p) => !p.dead && dist(p, a) <= TEAM_REACH)
+/**
+ * Is a support move worth using now? A heal once it is hurt (or a teammate is, for a team heal),
+ * a lift or a guard once a fight is on and it isn't up already, a field when two or more foes
+ * stand in it (or one big one, or one winding up). Followers use them at these moments, and a
+ * held key waits for them.
+ */
+function supportWanted(a: Actor, m: Move): boolean {
+  const near = foes.filter((f) => !f.dead && f.awake && f.hide <= 0 && dist(f, a) < 120)
+  if (m.effect === 'heal') return a.hp < a.maxHp * 0.55
+  if (m.effect === 'team-heal') return teamOf(a).some((p) => p.hp < p.maxHp * 0.55)
+  if (m.effect === 'power') return near.length > 0 && a.buff <= 0
+  if (m.effect === 'guard') return near.length > 0 && a.ward <= 0
+  const R = REACH[m.reach]
+  const caught = near.filter((f) => inOval(f, a.x, a.y, R + body(f)) && !(m.field === 'sleep' && (f.boss || f.mini)) && f.sleep <= 0)
+  return caught.length >= 2 || caught.some((f) => f.wind > 0 || f.boss || f.mini)
+}
+/** Use a support move (see Effect in src/moves.ts). */
+function support(a: Actor, i: number, m: Move, held: boolean): boolean {
+  if (held && !supportWanted(a, m)) return false
+  a.mcd[i] = m.cd
+  a.gcd = GCD
+  a.hop = 0.3
+  const col = COL[m.type] ?? '#fff'
+  // a support move always says its name: it changes the fight for everyone
+  pops.push({ x: a.x, y: a.y - 30, text: m.name, t: 0, col })
+  if (m.effect === 'heal' || m.effect === 'team-heal') {
+    for (const p of m.effect === 'heal' ? [a] : teamOf(a)) {
+      const got = Math.max(0, Math.min(p.maxHp - p.hp, Math.round(p.maxHp * (m.effect === 'heal' ? HEAL_SELF : HEAL_TEAM))))
+      p.hp += got
+      if (got > 0) pops.push({ x: p.x, y: p.y - 22, text: `+${got}`, t: 0, col: '#a8f0a8' })
+    }
+    rings.push({ x: a.x, y: a.y - 4, r: 0, max: m.effect === 'heal' ? 18 : 40, col: '#a8f0a8', t: 0 })
+  } else if (m.effect === 'power' || m.effect === 'guard') {
+    for (const p of teamOf(a)) {
+      if (m.effect === 'power') p.buff = BUFF_SEC
+      else p.ward = BUFF_SEC
+    }
+    rings.push({ x: a.x, y: a.y - 4, r: 0, max: 40, col: m.effect === 'power' ? '#ff9a50' : '#80c8ff', t: 0 })
+  } else {
+    const R = REACH[m.reach]
+    rings.push({ x: a.x, y: a.y - 4, r: 0, max: R, col, t: 0 })
+    for (const f of foes) {
+      if (f.dead || !inOval(f, a.x, a.y, R + body(f))) continue
+      if (f.hide > 0) f.hide = 0
+      applyStatus(a, f, m.type, 1, m.field)
+    }
+  }
+  if (isMine(a)) hudKey = ''
+  return true
+}
+
+// ---------- warned enemy attacks ----------
 const rings: { x: number; y: number; r: number; max: number; col: string; t: number }[] = []
 function warn(w: Omit<Warning, 't'>) {
   warnings.push({ ...w, t: 0 })
   hint('warn', 'Red marks an attack about to land. Step out of it, or dash with Space.')
 }
+/** Its red outlines go when it is staggered, frozen, put to sleep, curls up or faints. */
+function dropWarnings(a: Actor) {
+  if (warnings.some((w) => w.from === a)) warnings = warnings.filter((w) => w.from !== a)
+}
 /** Is p inside a drawn warning ellipse (the same shape render() draws: r wide, 0.6 r tall)? */
 const inOval = (p: { x: number; y: number }, x: number, y: number, r: number) => ((p.x - x) / r) ** 2 + ((p.y - y) / (r * 0.6)) ** 2 < 1
+/** Is someone standing in this warning (its drawn shape, with 2 px for the body)? */
+function inWarning(w: Warning, p: { x: number; y: number }) {
+  if (w.kind === 'lane') return distToSeg(p, w, { x: w.x2!, y: w.y2! }) < w.r + 2
+  if (w.kind === 'ring') return inOval(p, w.x, w.y, w.r + 2) && !inOval(p, w.x, w.y, Math.max(1, (w.r0 ?? 0) - 2))
+  return inOval(p, w.x, w.y, w.r + 2)
+}
+/** May f wind up on t now? At most TOKENS enemies wind up at once near the one they are after. */
+function mayStrike(f: Actor, t: Actor) {
+  if (f.boss || f.mini) return true
+  let n = 0
+  for (const o of foes) if (o !== f && !o.dead && (o.wind > 0 || o.still > 0 || o.charge) && dist(o, t) < TOKEN_NEAR) n++
+  return n < TOKENS
+}
+/** A warned close blow: a circle between it and its target, landing on whoever is still inside. */
+function foeBlow(f: Actor, t: Actor, r: number, sec: number, mult: number, label = '') {
+  const d = dist(f, t) || 1
+  const ahead = Math.min(d, r * 0.6)
+  const x = f.x + ((t.x - f.x) / d) * ahead
+  const y = f.y + ((t.y - f.y) / d) * ahead
+  const type = bestType(f, t)
+  windUp(f, t, sec, mult, label)
+  if (f.boss || f.mini) f.still = sec
+  warn({ kind: 'circle', x, y, r, at: sec, col: COL[type] ?? '#fff', from: f, land: () => {
+    f.hop = 0.3
+    f.lunge = 0.2
+    if (label) pops.push({ x: f.x, y: f.y - 30, text: label, t: 0, col: COL[type] ?? '#fff' })
+    rings.push({ x, y: y - 4, r: 0, max: r, col: COL[type] ?? '#fff', t: 0 })
+    for (const p of party) if (!p.dead && inOval(p, x, y, r + 2)) hit(f, p, mult, type)
+  } })
+}
+/** A warned shot: a lane toward its target out to its reach (or a wall). The shot streaks down it and hurts only inside. */
+function foeShot(f: Actor, t: Actor, len: number, w: number, sec: number, mult: number, label = '') {
+  const d = dist(f, t) || 1
+  const ux = (t.x - f.x) / d
+  const uy = (t.y - f.y) / d
+  const x0 = f.x
+  const y0 = f.y
+  const end = laneEnd(x0, y0, ux, uy, len)
+  const type = bestType(f, t)
+  windUp(f, t, sec, mult, label)
+  warn({ kind: 'lane', x: x0, y: y0, x2: end.x, y2: end.y, r: w, at: sec, col: COL[type] ?? '#fff', from: f, land: () => {
+    f.hop = 0.3
+    if (label) pops.push({ x: f.x, y: f.y - 30, text: label, t: 0, col: COL[type] ?? '#fff' })
+    const n = Math.hypot(end.x - x0, end.y - y0)
+    shots.push({ x: x0, y: y0 - 9, vx: ux * 420, vy: uy * 420, side: 'foe', from: f, mult: 0, type, life: n / 420, fx: true })
+    for (const p of party) if (!p.dead && distToSeg(p, { x: x0, y: y0 }, end) < w + 2) hit(f, p, mult, type)
+  } })
+}
+/** A warned burst around it (a caster cornered up close). */
+function foeBurst(f: Actor, r: number, sec: number, mult: number, label: string) {
+  const x = f.x
+  const y = f.y
+  const type = f.types[0] ?? 'normal'
+  f.wind = sec
+  f.windMult = mult
+  warn({ kind: 'circle', x, y, r, at: sec, col: COL[type] ?? '#fff', from: f, land: () => {
+    pops.push({ x, y: y - 30, text: label, t: 0, col: COL[type] ?? '#fff' })
+    rings.push({ x, y: y - 4, r: 0, max: r, col: COL[type] ?? '#fff', t: 0 })
+    for (const p of party) if (!p.dead && inOval(p, x, y, r + 2)) hit(f, p, mult, bestType(f, p))
+  } })
+}
+// ---------- EXP from fights (Paul, 2026-12-01) ----------
+/**
+ * "Pokémon gaining EXP from defeating Pokémon in the dungeon is good, and if they level up they
+ * should reach full health (wait for end of dungeon and back to island for evolution)." Each foe
+ * beaten gives EXP to your side: the Pokémon that landed the last hit gets all of foeExp, every
+ * other standing Pokémon on your side half (rounded up). An ordinary foe gives a tenth of its
+ * level (at least 1), a miniboss a third, a boss its whole level. Pier Hollow cleared at about
+ * Lv22 comes to roughly 40 EXP a Pokémon, about one level or twenty focused minutes, so focus
+ * stays the main way to grow. The deep floors and test plays give none. A level-up raises the
+ * Pokémon's level and stats here and refills its health; it never evolves down here (the island
+ * does that later, through its usual evolutionDue path). Each player's Pokémon gain on their own
+ * save: the host sends a guest's share as an `exp` event.
+ */
+const foeExp = (f: Actor) => (f.boss ? f.level : f.mini ? Math.round(f.level / 3) : Math.max(1, Math.round(f.level / 10)))
+function award(f: Actor) {
+  if (test || mode === 'guest' || !run || run.floor > FLOORS) return
+  const n = foeExp(f)
+  const last = f.lastBy && party.includes(f.lastBy) ? f.lastBy : null
+  for (const p of party) if (!p.dead) gainExp(p, p === last ? n : Math.ceil(n / 2))
+}
+/** Add n EXP to one of your side: to this save for your own, by an event for a friend's. */
+function gainExp(a: Actor, n: number) {
+  if (a.owner) {
+    // a friend's Pokémon: their save gets it; we track its level here so its stats rise with it
+    net?.sendEvent({ kind: 'exp', id: a.id, n }, a.owner)
+    a.expNow = (a.expNow ?? 0) + n
+    let L = a.level
+    while (L < 100 && a.expNow >= expToNext(L)) {
+      a.expNow -= expToNext(L)
+      L++
+    }
+    if (L > a.level) levelUp(a, L)
+    return
+  }
+  if (!a.monId) return // a friend who left: nobody's save to write
+  const mon = latest().mons.find((m) => m.id === a.monId)
+  if (!mon) return
+  const L = expInto(mon, n)
+  game.persist()
+  if (L > a.level) levelUp(a, L)
+}
+/** The same rule as the island's own (Game.addExp): EXP fills levels by expToNext. Never evolves. Returns the new level. */
+function expInto(mon: Mon, n: number) {
+  const was = mon.level
+  mon.exp += n
+  while (mon.level < 100 && mon.exp >= expToNext(mon.level)) {
+    mon.exp -= expToNext(mon.level)
+    mon.level++
+  }
+  if (mon.level > was) game.note('level', `${game.name(mon)} reached level ${mon.level} in ${hand?.name ?? 'a dungeon'}.`, { dex: mon.dex, n: 1, key: `lv:${mon.id}` })
+  return mon.level
+}
+/** A level-up mid-run: new level and stats, full health, a small pop and a calm sound. Its four moves stay as chosen. */
+function levelUp(a: Actor, L: number) {
+  const st = statsFor(L, false)
+  a.level = L
+  a.maxHp = Math.round(st.hp * PARTY_HP)
+  a.hp = a.maxHp
+  a.atk = st.atk
+  pops.push({ x: a.x, y: a.y - 36, text: 'Lv up', t: 0, col: '#f8d060' })
+  rings.push({ x: a.x, y: a.y - 4, r: 0, max: 18, col: '#f8d060', t: 0 })
+  if (isMine(a)) sfx('confirm', 0.6)
+  hudKey = ''
+}
 // sim-time timers (the Perish Song's beats)
 let timers: { at: number; fn: () => void }[] = []
 const later = (sec: number, fn: () => void) => timers.push({ at: time + sec, fn })
 function faint(a: Actor) {
   a.dead = true
+  if (a.side === 'foe') {
+    dropWarnings(a) // a fainted enemy's wind-up never lands
+    award(a)
+  }
   if (a.side === 'you') {
     // a Reviver Seed brings them straight back
     if (run.items.seed > 0) {
@@ -737,6 +1090,11 @@ function faint(a: Actor) {
       const next = party.findIndex((p) => !p.dead && isMine(p))
       if (next >= 0) lead = next
     }
+  } else if (a.leader) {
+    // a pack's leader leaves a chest where it fell (v3), like a miniboss's but smaller
+    toast(`${a.name} was defeated! It left a chest.`)
+    const key = `${run.floor}:pack`
+    things.push({ kind: 'chest', x: a.x, y: a.y + 4, open: !!run.opened?.includes(key), key })
   } else if (!a.boss && !a.mini && Math.random() < 0.12) {
     // a fainted enemy sometimes leaves a run item behind (D-F1)
     const got = rollItem()
@@ -892,11 +1250,13 @@ function slam(f: Actor, ux: number, uy: number, len: number, w: number, at: numb
   f.still = at
   const x0 = f.x
   const y0 = f.y
-  const x2 = x0 + ux * len
-  const y2 = y0 + uy * len
+  // the lane stops at the first wall, as the charge does (v3: the outline is only where it can land)
+  const { x: x2, y: y2 } = laneEnd(x0, y0, ux, uy, len)
+  len = Math.hypot(x2 - x0, y2 - y0)
   warn({
-    kind: 'lane', x: x0, y: y0, x2, y2, r: w, at, col: COL[f.types[0]] ?? '#fff',
+    kind: 'lane', x: x0, y: y0, x2, y2, r: w, at, col: COL[f.types[0]] ?? '#fff', from: f,
     land: () => {
+      if (f.dead) return
       pops.push({ x: x0, y: y0 - 34, text: label, t: 0, col: '#f0f0f0' })
       for (const p of party) if (!p.dead && distToSeg(p, { x: x0, y: y0 }, { x: x2, y: y2 }) < w + 2) hit(f, p, mult, f.types[0] ?? 'normal')
       f.charge = { dx: ux, dy: uy, left: len, speed }
@@ -923,7 +1283,8 @@ function escapeFrom(p: Actor): { x: number; y: number } | null {
       return { x: fp.x + ((p.x - fp.x) / d) * (fp.r + 12), y: fp.y + ((p.y - fp.y) / 0.6 / d) * (fp.r + 12) * 0.6 }
     }
   for (const w of warnings) {
-    if (w.kind === 'safe') continue
+    // a follower needs a moment to notice a new outline, so it doesn't dodge perfectly
+    if (w.kind === 'safe' || w.t < FOLLOW_NOTICE) continue
     if (w.kind === 'lane') {
       const ax = w.x2! - w.x
       const ay = w.y2! - w.y
@@ -990,15 +1351,21 @@ function miniBrain(f: Actor, t: Actor) {
     slam(f, (t.x - f.x) / d, (t.y - f.y) / d, 90, 10, 0.8, 1.4, 'Take Down')
   }
 }
-/** Start winding up a blow or a shot: it stands still, shows the tell, and lets go when the time is up. */
-function windUp(f: Actor, t: Actor, sec: number, mult: number, label?: string, close = false) {
+/**
+ * Start winding up a blow or a shot: it stands still and shows the tell on its sprite while its
+ * red outline (foeBlow, foeShot) fills. The outline does the landing.
+ */
+function windUp(f: Actor, t: Actor, sec: number, mult: number, label?: string) {
   f.wind = sec
   f.windOn = t
   f.windMult = mult
   f.windLabel = label
-  f.windClose = close
   f.dir = dirFrom(t.x - f.x, t.y - f.y)
 }
+/** Each role's wait after it attacks, in seconds (v3: they wait it out instead of swarming). */
+const ROLE_CD: Record<Role, number> = { fighter: 2.1, caster: 2.5, flier: 2.4, brute: 2.7, phantom: 2.7, hunter: 2.3 }
+/** How long a plain blow or shot is warned before it lands. */
+const WIND = 0.5
 /** Circle a target at radius r, in this actor's own direction. */
 function orbit(f: Actor, t: Actor, r: number, speed: number, dt: number, near: boolean) {
   const s = f.id % 2 ? 1 : -1
@@ -1020,11 +1387,14 @@ function roleBrain(f: Actor, t: Actor, dt: number, near: boolean) {
     f.moving = false
     walk(f, 0, 0, dt)
   }
+  const clear = () => clearLine(f, t.x, t.y)
+  // an attack token: at most TOKENS enemies wind up at once near its target (v3, calmer fights)
+  const free = mayStrike(f, t)
   // curled up: it holds still, then rolls out down a warned lane
   if (f.brace > 0) {
     f.brace -= dt
     stand()
-    if (f.brace <= 0 && d < 120) slam(f, ux, uy, Math.min(110, d + 30), 9, 0.6, 1.5, 'Rollout', 210)
+    if (f.brace <= 0 && d < 120 && free && clear()) slam(f, ux, uy, Math.min(110, d + 30), 9, 0.65, 1.5, 'Rollout', 210)
     return
   }
   // faded out: it drifts round behind its target, then comes back winding up a Lick
@@ -1033,36 +1403,26 @@ function roleBrain(f: Actor, t: Actor, dt: number, near: boolean) {
     const [bx, by] = DIRV[t.dir] ?? [0, 1]
     f.moving = true
     seek(f, t.x - bx * 16, t.y - by * 12, 72, dt, false)
-    if (f.hide <= 0) windUp(f, t, 0.5, 1.4, 'Lick', true)
+    if (f.hide <= 0 && free) {
+      foeBlow(f, t, 15, 0.55, 1.4, 'Lick')
+      f.cd = Math.max(f.cd, ROLE_CD.phantom)
+    }
     return
   }
-  // winding up: the blow lands only on someone still in reach, so stepping away answers it
+  // winding up: it stands still while its red outline fills; the outline does the landing
   if (f.wind > 0) {
     f.wind -= dt
-    stand()
-    if (f.wind > 0) return
-    const w = f.windOn
-    f.windOn = undefined
-    if (!w || w.dead) return
-    if (f.windClose) {
-      if (dist(f, w) > 28) return
-      f.hop = 0.3
-      f.lunge = 0.2
-      pops.push({ x: f.x, y: f.y - 30, text: f.windLabel ?? '', t: 0, col: COL[f.types[0]] ?? '#fff' })
-      hit(f, w, f.windMult, bestType(f, w))
-    } else if (dist(f, w) <= range(f) + (f.shoots ? 30 : 8)) attack(f, w, f.windMult, f.windLabel)
-    return
+    return stand()
   }
   if (f.still > 0) return stand()
-  const clear = () => clearLine(f, t.x, t.y)
   if (f.role === 'flier') {
     // it never trades blows: it circles out of reach and dives down a warned lane
-    if (f.trick <= 0 && d < 100 && clear()) {
-      f.trick = 2.6 + Math.random()
-      slam(f, ux, uy, Math.min(100, d + 20), 7, 0.5, 1.1, 'Wing Attack', 240)
+    if (f.trick <= 0 && free && d < 100 && clear()) {
+      f.trick = 3 + Math.random()
+      slam(f, ux, uy, Math.min(100, d + 20), 7, 0.55, 1.1, 'Wing Attack', 240)
       return
     }
-    orbit(f, t, 36, 58, dt, near)
+    orbit(f, t, 40, 52, dt, near)
     return
   }
   if (f.role === 'hunter' && f.trick <= 0) {
@@ -1073,8 +1433,8 @@ function roleBrain(f: Actor, t: Actor, dt: number, near: boolean) {
       if (f.trick < -1.5) f.trick = 1 // cornered: it gives up and bites
       return
     }
-    if (d < 110 && clear()) {
-      f.trick = 3.6 + Math.random()
+    if (d < 110 && free && clear()) {
+      f.trick = 4 + Math.random()
       slam(f, ux, uy, Math.min(100, d + 18), 8, 0.55, 1.3, 'Feint Attack', 260)
       return
     }
@@ -1084,23 +1444,47 @@ function roleBrain(f: Actor, t: Actor, dt: number, near: boolean) {
     f.hide = 1.4
     return
   }
-  if (f.role === 'caster' && f.trick <= 0 && d <= range(f) && clear()) {
-    f.trick = 5 + Math.random() * 2
-    windUp(f, t, 0.7, 1.7, STRONG[f.types[0]] ?? 'Hyper Beam')
+  if (f.role === 'caster' && f.trick <= 0 && free && d <= 104 && clear()) {
+    // its strong move: a burst when you crowd it, else a long charged shot
+    f.trick = 6 + Math.random() * 2
+    f.cd = Math.max(f.cd, 1.2)
+    if (d < 36) foeBurst(f, 34, 0.65, 1.4, BURST[f.types[0]] ?? 'Hyper Voice')
+    else foeShot(f, t, 112, 9, 0.7, 1.7, STRONG[f.types[0]] ?? 'Hyper Beam')
     return
   }
-  if (f.role === 'caster' && d < 40) {
-    // too close: it backs away to shoot from range
-    f.moving = true
-    seek(f, f.x - ux * 30, f.y - uy * 30, 40, dt, false)
-  } else {
-    f.moving = d > range(f) - 4
-    if (f.moving) seek(f, t.x, t.y, f.role === 'brute' ? 34 : f.role === 'hunter' ? 50 : 44, dt, near)
-    else walk(f, 0, 0, dt)
+  if (f.role === 'fighter' && f.trick <= 0 && free && d > 24 && d < 56 && clear()) {
+    // a fighter's longer reach: it charges a short lane
+    f.trick = 5.5 + Math.random() * 2
+    f.cd = Math.max(f.cd, 1.2)
+    slam(f, ux, uy, 60, 8, 0.55, 1.3, 'Take Down', 220)
+    return
   }
-  if (f.cd <= 0 && d <= range(f)) {
-    f.cd = f.role === 'brute' ? 1.7 : f.role === 'phantom' ? 1.9 : f.shoots ? 1.5 : 1.25
-    windUp(f, t, f.shoots ? 0.25 : 0.35, f.role === 'brute' ? 1.2 : 1)
+  // between attacks it waits at a polite distance, then steps in to strike
+  const ready = f.cd <= 0 && free
+  const reach = range(f)
+  const away = (speed: number) => {
+    f.moving = true
+    seek(f, f.x - ux * 30, f.y - uy * 30, speed, dt, false)
+  }
+  if (f.shoots) {
+    if (d < 40) away(40) // too close: it backs away to shoot from range
+    else if (d > reach - 4) {
+      f.moving = true
+      seek(f, t.x, t.y, 44, dt, near)
+    } else stand()
+  } else {
+    const want = ready ? reach - 2 : reach + HOLD_BACK
+    if (d > want + 4) {
+      f.moving = true
+      seek(f, t.x, t.y, f.role === 'brute' ? 34 : f.role === 'hunter' ? 50 : 44, dt, near)
+    } else if (!ready && d < reach + 6) away(26)
+    else stand()
+  }
+  if (ready && d <= reach && (!f.shoots || clear())) {
+    f.cd = ROLE_CD[f.role] + Math.random() * 0.4
+    if (f.shoots) foeShot(f, t, 84, 6, WIND, 1)
+    else if (f.role === 'brute') foeBlow(f, t, 20, 0.6, 1.2)
+    else foeBlow(f, t, 16, WIND, 1)
   }
 }
 function summon(f: Actor, n: number) {
@@ -1281,7 +1665,22 @@ function floorExtras(n: number) {
   if (prison) baked.solid.push({ x: prison.x, y: prison.y - 1, r: 9 })
   hasKey = false
   keyWarned = false
+  // v3: the switch that opens sealed stairs, Kecleon's shop (its stall is solid), and the talkers
+  const sw = map.entities.find((e) => e.kind === 'switch')
+  floorSwitch = sw ? { x: sw.x * TILE + 8, y: sw.y * TILE + 8, on: done('switch') } : null
+  shopSeen = false
+  const sh2 = map.entities.find((e) => e.kind === 'shop')
+  shop = sh2 ? { tx: sh2.x, ty: sh2.y, x: sh2.x * TILE + 8, y: sh2.y * TILE + 15, dex: sh2.dex ?? KECLEON, told: false } : null
+  if (shop) {
+    for (let y = shop.ty - 2; y <= shop.ty; y++) for (let x = shop.tx - 1; x <= shop.tx + 1; x++) if (x >= 0 && y >= 0 && x < map.w && y < map.h) baked.tiles[y * map.w + x] = T.Wall
+    fieldAt = -1
+  }
+  talkers = map.entities
+    .filter((e) => e.kind === 'talker' && e.dex)
+    .map((e) => ({ dex: e.dex!, x: e.x * TILE + 8, y: e.y * TILE + 12, hx: e.x * TILE + 8, hy: e.y * TILE + 12, tx: e.x * TILE + 8, ty: e.y * TILE + 12, wait: 1 + Math.random() * 2, dir: 0, moving: false, said: 0, near: false }))
 }
+/** True while this floor's stairs are sealed (a switch somewhere opens them). */
+const sealedNow = () => !!map.sealed && !!floorSwitch && !floorSwitch.on
 /** Host: the monster house, the lever and the shrine. */
 function updateRoom(dt: number) {
   for (const b of blocks) b.t += dt
@@ -1324,6 +1723,28 @@ function updateRoom(dt: number) {
         for (const i of door.tiles) if (![...party, ...foes].some((a) => !a.dead && tileOf(a.x, a.y) === i)) setShut(door, i, true)
       }
     }
+  }
+  // a pack wakes together (v3): once one of them comes for you, they all do
+  const pk = foes.filter((f) => f.pack && !f.dead)
+  if (pk.some((f) => f.awake && !f.roam) && pk.some((f) => !f.awake || f.roam)) {
+    for (const f of pk) {
+      f.awake = true
+      f.roam = false
+      f.sleep = 0
+    }
+    const L = pk.find((f) => f.leader)
+    if (L) {
+      toast(`${L.name} and its pack are coming!`)
+      hint('pack', 'A pack leader is stronger than the rest. It leaves a chest when it falls.')
+    }
+  }
+  if (floorSwitch && !floorSwitch.on && ls.some((l) => Math.hypot(l.x - floorSwitch!.x, l.y - floorSwitch!.y) < 8)) {
+    floorSwitch.on = true
+    sfx('unlock')
+    shake = Math.max(shake, 0.15)
+    toast(map.sealed ? 'The switch clicked. The stairs are open now.' : 'The switch clicked.')
+    ;(run.opened ??= []).push(`${run.floor}:switch`)
+    saveRun()
   }
   if (lever && !lever.on && ls.some((l) => Math.hypot(l.x - lever!.x, l.y - lever!.y) < 9)) {
     lever.on = true
@@ -1489,7 +1910,34 @@ function giveShells(s: ReturnType<typeof latest>, n: number) {
   s.dungeonShells = { day, n: got + k }
   if (!k) return ''
   s.shells += k
+  tally('shoal-shell', k)
   return k < n ? `${k} shells, the last for today.` : `${k} shells.`
+}
+/** Count something the run found for the island, by item id (the end screen's pictures). */
+function tally(id: string, n = 1) {
+  if (!run) return
+  const got = (run.got ??= {})
+  got[id] = (got[id] ?? 0) + n
+}
+const LOOT_ORDER = ['shoal-shell', 'star-piece', 'poke-ball', 'great-ball', 'ultra-ball', 'oran-berry']
+const LOOT_NAMES: Record<string, string> = {
+  'shoal-shell': 'Shells', 'star-piece': 'Star Pieces', 'poke-ball': 'Poké Balls', 'great-ball': 'Great Balls', 'ultra-ball': 'Ultra Balls',
+  'oran-berry': 'Oran Berries', honey: 'Honey', 'cheri-berry': 'Cheri Berries', 'pecha-berry': 'Pecha Berries', 'chesto-berry': 'Chesto Berries', 'razor-claw': 'Razor Claw',
+}
+/**
+ * What the run brought home, as pictures with counts like the Bag (Paul, 2026-12-01: the list of
+ * lines was "super messy"): a freed Pokémon by its face first, then each item once with how many.
+ */
+function foundHtml() {
+  if (!run.got && run.found.length) return `<p class="dg-dim">Found: ${run.found.join(' ')}</p>` // an older saved run
+  const rank = (id: string) => (LOOT_ORDER.includes(id) ? LOOT_ORDER.indexOf(id) : 50)
+  const got = Object.entries(run.got ?? {})
+    .filter(([, n]) => n > 0)
+    .sort(([a], [b]) => rank(a) - rank(b))
+  const freed = run.freed && run.prisonDex ? `<div class="dg-loot-it freed" title="${game.name(run.prisonDex)}"><img class="mon" src="${portrait(run.prisonDex)}" alt="" /><b>${game.name(run.prisonDex)}</b></div>` : ''
+  if (!got.length && !freed) return ''
+  const name = (id: string) => LOOT_NAMES[id] ?? (id.endsWith('-stone') ? 'Evolution stone' : id)
+  return `<p class="dg-dim">You brought these home.</p><div class="dg-loot">${freed}${got.map(([id, n]) => `<div class="dg-loot-it" title="${name(id)}"><img src="${BASE}items/${id}.png" alt="${name(id)}" /><b>×${n}</b></div>`).join('')}</div>`
 }
 /** A supply crate: shells (within the day's cap) and something useful. */
 function lootSupply(): string[] {
@@ -1501,16 +1949,20 @@ function lootSupply(): string[] {
   const r = Math.random()
   if (r < 0.35) {
     s.balls['poke-ball']++
+    tally('poke-ball')
     out.push('A Poké Ball.')
   } else if (r < 0.5) {
     s.berries = Math.min(9, s.berries + 1)
+    tally('oran-berry')
     out.push('An Oran Berry for the island.')
   } else if (r < 0.6 + tier * 0.03) {
     const f = ['honey', 'cheri-berry', 'pecha-berry', 'chesto-berry'][Math.floor(Math.random() * 4)]
     s.foods[f] = (s.foods[f] ?? 0) + 1
+    tally(f)
     out.push('Some food for the island.')
   } else if (r < 0.62 + tier * 0.05) {
     s.balls['great-ball']++
+    tally('great-ball')
     out.push('A Great Ball.')
   }
   if (!out.length) out.push('A few loose shells, but today’s are all found.')
@@ -1528,35 +1980,44 @@ function lootChest(big: boolean): string[] {
   if (big) {
     const ultra = boss && Math.random() < 0.5
     s.balls[ultra ? 'ultra-ball' : 'great-ball']++
+    tally(ultra ? 'ultra-ball' : 'great-ball')
     out.push(ultra ? 'An Ultra Ball.' : 'A Great Ball.')
     if (Math.random() < (boss ? 0.25 : 0.1)) {
       s.starPieces++
+      tally('star-piece')
       out.push('A Star Piece!')
     }
     if (boss && Math.random() < 0.05) {
       const st = game.pickStone()
       s.bag[st] = (s.bag[st] ?? 0) + 1
+      tally(st)
       out.push('An evolution stone!')
     }
     if (boss && Math.random() < 0.1) {
       s.bag['razor-claw'] = (s.bag['razor-claw'] ?? 0) + 1
+      tally('razor-claw')
       out.push('A Razor Claw!')
     }
   } else if (r < 0.4) {
     s.balls['poke-ball']++
+    tally('poke-ball')
     out.push('A Poké Ball.')
   } else if (r < 0.6) {
     s.berries = Math.min(9, s.berries + 1)
+    tally('oran-berry')
     out.push('An Oran Berry for the island.')
   } else if (r < 0.75) {
     s.balls['great-ball']++
+    tally('great-ball')
     out.push('A Great Ball.')
   } else if (r < 0.85) {
     const f = ['honey', 'cheri-berry', 'pecha-berry', 'chesto-berry'][Math.floor(Math.random() * 4)]
     s.foods[f] = (s.foods[f] ?? 0) + 1
+    tally(f)
     out.push('Some food for the island.')
   } else if (r < 0.87) {
     s.starPieces++
+    tally('star-piece')
     out.push('A Star Piece!')
   } else out.push('Only dust.')
   // shells too (2026-11-18): more in the richer dungeons, most from the boss
@@ -1567,6 +2028,7 @@ function lootChest(big: boolean): string[] {
   const dust = out.indexOf('Only dust.')
   if (dust >= 0 && tier >= 2) {
     s.balls['great-ball']++
+    tally('great-ball')
     out[dust] = 'A Great Ball.'
   }
   game.persist()
@@ -1592,10 +2054,253 @@ function useBerry() {
 function useElixir() {
   if (run.items.elixir <= 0) return toast('No Elixirs left.')
   run.items.elixir--
-  for (const p of party) p.cdA = p.cdB = 0
+  for (const p of party) p.mcd = p.mcd.map(() => 0)
   pops.push({ x: party[lead].x, y: party[lead].y - 28, text: 'Max Elixir', t: 0, col: '#ffe080' })
   hudKey = ''
   saveRun()
+}
+
+// ---------- v3 floor life (2026-12-01, docs/DUNGEON_V3.md section C) ----------
+// A pack's leader, the floor switch, Kecleon's shop and the Pokémon who only want to talk. gen.ts
+// places them (placeExtras) and content.ts holds their numbers and lines.
+const LEADER_HP = 2.6
+const LEADER_ATK = 1.2
+let floorSwitch: { x: number; y: number; on: boolean } | null = null
+let shop: { tx: number; ty: number; x: number; y: number; dex: number; told: boolean } | null = null
+let shopSeen = false // this floor's shop has been looked at (the talkers stop mentioning it)
+interface Talker {
+  dex: number
+  x: number
+  y: number
+  hx: number // home: it wanders a little way from here
+  hy: number
+  tx: number // where it is walking to
+  ty: number
+  wait: number
+  dir: number
+  moving: boolean
+  said: number // lines said so far (each talk moves on to the next)
+  near: boolean
+}
+let talkers: Talker[] = []
+/** Castform's sunshine reaches the dungeons for its hour (save.castformSun; test plays never). */
+let sunUntil = 0
+const sunny = () => !test && Date.now() < sunUntil
+/** Our own lead, on the host or a guest. */
+const ownLead = () => (mode === 'guest' ? actors.get(guestLeadId) : party[lead])
+/** Everyone, each frame: the talkers wander and turn to whoever comes near; prompts for our own lead. */
+function tickFloorLife(dt: number) {
+  const me = ownLead()
+  const ls = party.filter((p) => !p.dead)
+  for (const t of talkers) {
+    const close = ls.find((l) => Math.hypot(l.x - t.x, l.y - t.y) < 30)
+    if (close) {
+      // it stops and looks at you
+      t.moving = false
+      t.dir = dirFrom(close.x - t.x, close.y - t.y)
+    } else if (t.wait > 0) {
+      t.wait -= dt
+      t.moving = false
+    } else {
+      const dx = t.tx - t.x
+      const dy = t.ty - t.y
+      const d = Math.hypot(dx, dy)
+      if (d < 1.5) {
+        // somewhere new nearby, on open ground, then a rest
+        for (let i = 0; i < 8; i++) {
+          const nx = t.hx + (Math.random() - 0.5) * 48
+          const ny = t.hy + (Math.random() - 0.5) * 32
+          if (canStand(nx, ny)) {
+            t.tx = nx
+            t.ty = ny
+            break
+          }
+        }
+        t.wait = 1.5 + Math.random() * 2.5
+        t.moving = false
+      } else {
+        const step = Math.min(d, 16 * dt)
+        const nx = t.x + (dx / d) * step
+        const ny = t.y + (dy / d) * step
+        if (canStand(nx, ny)) {
+          t.x = nx
+          t.y = ny
+          t.moving = true
+          t.dir = dirFrom(dx, dy)
+        } else {
+          t.tx = t.x
+          t.ty = t.y
+        }
+      }
+    }
+    // walking up to one is enough for its first line
+    if (me && !me.dead && state === 'play') {
+      const near = Math.hypot(me.x - t.x, me.y - t.y) < 20
+      if (near && !t.near && !t.said) talk(t)
+      t.near = near
+    }
+  }
+  if (shop && me && !me.dead && state === 'play') {
+    const near = atShop(me)
+    if (near && !shop.told) {
+      toast(`Kecleon's shop. Press F to look.`)
+      hint('shop', 'Kecleon sells berries and seeds for this run. You pay with your island shells.')
+    }
+    shop.told = near
+  }
+}
+/** Standing on Kecleon's rug, in front of the counter. */
+const atShop = (a: { x: number; y: number }) => !!shop && Math.abs(a.x - shop.x) < 40 && a.y > shop.y - 4 && a.y < shop.y + 50
+/** F beside a talker: its next line. */
+function nearTalker(a: { x: number; y: number }) {
+  return talkers.find((t) => Math.hypot(a.x - t.x, a.y - t.y) < 22)
+}
+/** What a talker knows: the switch, the shop, the cage, a pack, the stairs, or a tip. */
+function talk(t: Talker) {
+  const lines: string[] = []
+  const dir = (x: number, y: number) => direction(x - t.x, y - t.y)
+  const fill = (xs: string[], to?: { x: number; y: number }) => xs[Math.floor(Math.random() * xs.length)].replace('{dir}', to ? dir(to.x, to.y) : 'ahead')
+  if (sealedNow() && floorSwitch) lines.push(fill(TALK.switch, floorSwitch))
+  if (shop && !shopSeen) lines.push(fill(TALK.shop))
+  if (prison && prison.state === 0 && !hasKey) lines.push(fill(TALK.cage))
+  if (foes.some((f) => f.leader && !f.dead)) lines.push(fill(TALK.pack))
+  if (exit && !sealedNow()) lines.push(fill(TALK.stairs, exit))
+  lines.push(fill(TALK.tip))
+  const line = lines[t.said % lines.length]
+  t.said++
+  say(t.dex, line)
+}
+/** A Pokémon's line in the speech box: its face, its name and what it says. */
+let sayTimer = 0
+function say(dex: number, text: string) {
+  let el = hud.querySelector<HTMLElement>('.dg-say')
+  if (!el) {
+    el = document.createElement('div')
+    el.className = 'dg-say'
+    hud.append(el)
+  }
+  el.innerHTML = `<img src="${portrait(dex)}" alt="" /><p><b>${game.name(dex)}</b>${text}</p>`
+  el.classList.add('show')
+  sfx('speak')
+  window.clearTimeout(sayTimer)
+  sayTimer = window.setTimeout(() => el!.classList.remove('show'), 5200)
+}
+/** F: the shop, a talker, or the shrine, whichever is beside you. Returns true when something answered. */
+function useHere(me: Actor) {
+  if (atShop(me)) {
+    openShop()
+    return true
+  }
+  const t = nearTalker(me)
+  if (t) {
+    talk(t)
+    return true
+  }
+  return false
+}
+/**
+ * Kecleon's shop: run items for island shells (content.ts SHOP). Each tap buys one; the shells
+ * leave your own save at once, so a friend in co-op pays with theirs. Solo play pauses while it's open.
+ */
+function openShop() {
+  if (!shop) return
+  shopSeen = true
+  const paused = mode === 'solo' && state === 'play'
+  if (paused) state = 'paused'
+  menuOpen = true
+  let note = SHOP_LINES.hello
+  const close = () => {
+    hud.querySelectorAll('.dg-shop-panel').forEach((x) => x.remove())
+    menuOpen = false
+    if (paused && state === 'paused') state = 'play'
+    say(shop!.dex, SHOP_LINES.bye)
+  }
+  const draw = () => {
+    hud.querySelectorAll('.dg-shop-panel').forEach((x) => x.remove())
+    const shells = latest().shells
+    const shell = `<img class="dg-shell" src="${BASE}items/shoal-shell.png" alt="shells" />`
+    const items = SHOP.map(
+      (it) =>
+        `<button class="dg-shop-it" data-buy="${it.id}" ${shells < it.price ? 'aria-disabled="true"' : ''}><img src="${runItemIcon(it.id, BASE)}" alt="" /><span class="nm">${it.name}<em>${it.line}</em></span><b>${shell}${it.price}</b><i>×${run.items[it.id]}</i></button>`,
+    ).join('')
+    message(`<div class="dg-shop-head"><img src="${portrait(shop!.dex)}" alt="" /><p>${note}</p></div><div class="dg-shop">${items}</div><p class="dg-shop-have">You have ${shell}${shells}</p>`, [{ label: 'Done', gold: true, run: close }])
+    const panel = [...hud.querySelectorAll<HTMLElement>('.dg-msg')].pop()
+    panel?.classList.add('dg-shop-panel')
+    panel?.querySelectorAll<HTMLElement>('[data-buy]').forEach((b) => {
+      b.onclick = (e) => {
+        e.stopPropagation()
+        const it = SHOP.find((x) => x.id === b.dataset.buy)
+        if (!it) return
+        const sv = latest()
+        if (sv.shells < it.price) {
+          note = SHOP_LINES.short
+          sfx('fail', 0.5)
+          return draw()
+        }
+        sv.shells -= it.price
+        game.persist()
+        // the run's items live with the host: a guest's purchase is sent there
+        if (mode === 'guest') {
+          guestActs.push(`buy:${it.id}`)
+          run.items[it.id]++
+        } else {
+          run.items[it.id]++
+          saveRun()
+        }
+        hudKey = ''
+        note = SHOP_LINES.thanks
+        sfx('coin')
+        draw()
+      }
+    })
+  }
+  draw()
+}
+/** The rug, the stall and Kecleon behind its counter, and the talkers: added to the depth-sorted draw. */
+function floorLifeItems(items: { y: number; draw: () => void }[], cx: number, cy: number) {
+  if (shop && shop.x > cx - 48 && shop.x < cx + VW + 48 && shop.y > cy - 48 && shop.y < cy + VH + 64) {
+    const s = shop
+    items.push({
+      y: s.y,
+      draw: () => {
+        const st = shopStall()
+        const x = Math.round(s.x - cx - st.ax)
+        const y = Math.round(s.y - cy - st.ay)
+        fg.drawImage(st.back, x, y)
+        ng.drawImage(normalMapFor(st.back), x, y)
+        const sp = species.get(s.dex)
+        if (sp) {
+          // Kecleon stands behind the counter, facing you, and turns to whoever is shopping
+          const me = viewTarget()
+          const dir = me && dist(me, s) < 60 ? dirFrom(me.x - s.x, me.y - s.y + 14) : 0
+          const anim = sp.anims.Idle
+          const f = frameAt(anim, time)
+          drawFrame(fg, anim, f, dir, s.x - cx, s.y - cy - 13)
+          drawFrame(ng, { ...anim, img: normalMapFor(anim.img) as unknown as HTMLImageElement }, f, dir, s.x - cx, s.y - cy - 13)
+        }
+        fg.drawImage(st.front, x, y)
+        ng.drawImage(normalMapFor(st.front), x, y)
+      },
+    })
+  }
+  for (const t of talkers) {
+    if (t.x < cx - 40 || t.x > cx + VW + 40 || t.y < cy - 40 || t.y > cy + VH + 60) continue
+    const sp = species.get(t.dex)
+    if (!sp) continue
+    items.push({
+      y: t.y,
+      draw: () => {
+        const anim = t.moving ? sp.anims.Walk : sp.anims.Idle
+        const f = frameAt(anim, time + t.hx * 0.01)
+        const px = Math.round(t.x - cx)
+        const py = Math.round(t.y - cy)
+        fg.fillStyle = 'rgba(0,0,0,0.28)'
+        fg.fillRect(px - 5, py - 1, 10, 2)
+        drawFrame(fg, anim, f, t.dir, px, py)
+        drawFrame(ng, { ...anim, img: normalMapFor(anim.img) as unknown as HTMLImageElement }, f, t.dir, px, py)
+      },
+    })
+  }
 }
 
 // ---------- update ----------
@@ -1618,11 +2323,9 @@ function dockCheck() {
 function update(dt: number) {
   showHints()
   dockCheck()
-  // holding 1 keeps attacking
-  if (keys.has('1') && state === 'play' && party[lead]) {
-    if (mode === 'guest') guestActs.push('1')
-    else act(party[lead], '1')
-  }
+  // a held move key uses its move each time it comes back
+  const held = party[lead]
+  if (state === 'play' && held && !held.dead) for (let i = 0; i < 4; i++) if (keys.has(String(i + 1)) && held.mcd[i] <= 0 && held.gcd <= 0) useMove(held, i, null, true)
   time += dt
   shake = Math.max(0, shake - dt)
   for (const a of [...party, ...foes]) {
@@ -1641,10 +2344,10 @@ function update(dt: number) {
     a.braceCd -= dt
     a.trick -= dt
     a.gcd -= dt
-    if (a.side === 'you' && !a.dead) {
-      a.cdA = Math.max(0, a.cdA - dt)
-      a.cdB = Math.max(0, a.cdB - dt)
-    }
+    a.miss -= dt
+    a.buff = Math.max(0, a.buff - dt)
+    a.ward = Math.max(0, a.ward - dt)
+    if (a.side === 'you' && !a.dead) for (let i = 0; i < a.mcd.length; i++) a.mcd[i] = Math.max(0, a.mcd[i] - dt)
     if (a.side === 'foe' && !a.dead) updateStatus(a, dt)
     if (a.dead) a.fade = Math.min(1, a.fade + dt * 1.5)
   }
@@ -1685,7 +2388,10 @@ function update(dt: number) {
     const g = p.owner ? guests.get(p.owner) : undefined
     const own = g ? g.actors.find((a) => a.id === g.lead) : undefined
     const L = own && !own.dead ? own : me.dead ? anchor : me
-    const foe = nearest(p, alive(foes).filter((f) => f.awake), 90)
+    // what it fights: the nearest awake enemy near its lead (never a sleeper: sleep holds an enemy
+    // out of the fight until someone chooses to hit it, and a sleeping room can be sneaked past)
+    const foe = nearest(p, foes.filter((f) => f.awake && !f.dead && f.sleep <= 0 && !f.roam && dist(f, L) < 110), 110)
+    const plan = foe ? followPlan(p, foe) : null
     let tx = L.x + (i % 2 ? -14 : 14)
     let ty = L.y + 10
     let toLead = true
@@ -1699,23 +2405,24 @@ function update(dt: number) {
       tx = out.x
       ty = out.y
       toLead = false
-    } else if (foe && dist(p, foe) > range(p) - 6) {
-      tx = foe.x
-      ty = foe.y
+    } else if (foe && plan) {
+      // it keeps its distance by the reach of the move it means to use next
+      const fd = dist(p, foe) || 1
+      const off = fd > plan.want + 3 || fd < plan.want - 12
+      tx = off ? foe.x + ((p.x - foe.x) / fd) * plan.want : p.x
+      ty = off ? foe.y + ((p.y - foe.y) / fd) * plan.want : p.y
       toLead = false
     }
     const d = Math.hypot(tx - p.x, ty - p.y)
-    p.moving = d > (safe || out ? 4 : foe ? range(p) - 8 : 14)
+    p.moving = d > (safe || out ? 4 : foe ? 3 : 14)
     if (p.moving) seek(p, tx, ty, d > 80 ? 70 : 58, dt, toLead)
     else walk(p, 0, 0, dt)
-    // followers use their specials as they come ready: the strong move at the nearest awake
-    // enemy, the burst when two or more are close
-    if (p.gcd <= 0) {
-      const awakeNear = foes.filter((f) => f.awake && !f.dead && f.sleep <= 0)
-      const t = p.cdA <= 0 ? nearest(p, awakeNear, reach1(p)) : undefined
-      if (t) strong(p, t)
-      else if (p.cdB <= 0 && awakeNear.filter((f) => dist(p, f) < 44).length >= 2) spendBurst(p)
-    }
+    // one move at a time, then a rest (FOLLOW_REST): never a spray of every move at once. A support
+    // move goes first when it is worth it (a heal when hurt, a lift or guard once a fight is on)
+    const aid = p.gcd <= 0 && !safe ? p.moves.findIndex((m, k) => m.shape === 'support' && p.mcd[k] <= 0 && supportWanted(p, m)) : -1
+    if (aid >= 0 && useMove(p, aid, null, true)) p.gcd = FOLLOW_REST[0] + Math.random() * (FOLLOW_REST[1] - FOLLOW_REST[0])
+    else if (foe && plan && !out && !safe && p.gcd <= 0 && p.mcd[plan.i] <= 0 && useMove(p, plan.i, p.moves[plan.i].shape === 'burst' ? null : foe, true))
+      p.gcd = FOLLOW_REST[0] + Math.random() * (FOLLOW_REST[1] - FOLLOW_REST[0])
     // a follower stuck far behind for a few seconds is brought back beside its lead (review 2 D11)
     const far = dist(p, L)
     p.stuck = far > 120 && !foe ? p.stuck + dt : 0
@@ -1726,18 +2433,6 @@ function update(dt: number) {
       p.y = spot.y
     }
   })
-  // auto-attacks for the party: only at awake enemies, so a sleeping room can be sneaked past (D-F1)
-  // and never at a sleeper: sleep holds an enemy out of the fight until you choose to hit it
-  const awake = foes.filter((f) => f.awake && !f.dead && f.sleep <= 0)
-  const steered = leads()
-  for (const p of party) {
-    // the Pokémon a player steers attacks when they press 1; the others fight on their own
-    if (p.dead || p.cd > 0 || p.sleep > 0 || steered.includes(p)) continue
-    const target = nearest(p, awake, range(p))
-    if (!target) continue
-    p.cd = 0.8
-    attack(p, target)
-  }
   // enemies wake when you come close, then chase and attack
   for (const f of foes) {
     if (f.dead) continue
@@ -1750,11 +2445,14 @@ function update(dt: number) {
         continue
       }
       f.roam = false
+      f.cd = Math.max(f.cd, 0.8 + Math.random() * 0.8)
     }
     if (f.boss && f.awake) bossPhase(f)
     const t = nearest(f, party, f.awake ? Infinity : f.boss ? 84 : f.mini ? 80 : 64)
     if (!f.awake && t) {
       f.awake = true
+      // it takes a moment to get going: nothing strikes the instant it wakes
+      f.cd = Math.max(f.cd, 0.8 + Math.random() * 0.8)
       if (f.boss || f.mini) toast(`${f.name} woke up!`)
     }
     if (!f.awake || !t) {
@@ -1786,21 +2484,22 @@ function update(dt: number) {
     f.moving = f.still <= 0 && f.guard <= 0 && d > range(f) - 4
     if (f.moving) seek(f, t.x, t.y, (f.boss ? 30 : f.mini ? 36 : 44) * k, dt, [me, ...guestLeads].some((l) => dist(t, l) < 30))
     else walk(f, 0, 0, dt)
-    if (f.cd <= 0 && d <= range(f) && f.guard <= 0) {
+    if (f.cd <= 0 && d <= range(f) && f.guard <= 0 && f.still <= 0) {
       // bosses last four times longer now, so their plain blows are rarer and lighter:
-      // the danger is in the warned moves, which can always be dodged (D-F3)
-      f.cd = f.boss ? 2.4 : f.mini ? 2.2 : 1.15
-      attack(f, t, f.boss || f.mini ? 0.6 : 1)
+      // the danger is in the warned moves, which can always be dodged (D-F3). Since v3 the plain
+      // blow is warned too, a red circle in front of it
+      f.cd = f.boss ? 2.6 : 2.4
+      foeBlow(f, t, f.boss ? 26 : 20, 0.6, 0.6)
     }
     if (f.boss && d < 160) bossBrain(f, t)
     if (f.mini && d < 120) miniBrain(f, t)
   }
-  // telegraphed attacks land, and timed beats fire
-  for (const w of warnings) {
+  // telegraphed attacks land, and timed beats fire (a warning can drop others as it lands)
+  for (const w of [...warnings]) {
     w.t += dt
-    if (w.t >= w.at) w.land()
+    if (w.t >= w.at && warnings.includes(w)) w.land()
   }
-  warnings = warnings.filter((w) => w.t < w.at)
+  warnings = warnings.filter((w) => w.t < w.at && !w.from?.dead)
   const due = timers.filter((x) => x.at <= time)
   timers = timers.filter((x) => x.at > time)
   for (const x of due) x.fn()
@@ -1809,6 +2508,7 @@ function update(dt: number) {
   updateThings()
   updatePrison()
   tickPrison(dt)
+  tickFloorLife(dt)
   updateRoom(dt)
   // out of combat the party recovers a little; fainted partners wait for the stairs or a Reviver Seed
   const fighting = alive(foes).some((f) => f.awake && !f.roam && party.some((p) => !p.dead && dist(p, f) < 140))
@@ -1845,22 +2545,36 @@ function update(dt: number) {
     const ty = Math.floor((s.y + 9) / TILE)
     const tile = baked.at(tx, ty)
     if (!walkableTile(tile) && tile !== 2) s.life = 0
+    if (s.fx) continue // an enemy's shot down its warned lane: the lane already hit
     for (const a of s.side === 'you' ? foes : party) {
       if (a.dead || a.hide > 0 || s.life <= 0) continue
-      if (Math.hypot(a.x - s.x, a.y - 9 - s.y) < 8) {
-        if (hit(s.from, a, s.mult, s.type) && s.status) applyStatus(s.from, a, s.type, s.status)
+      if (Math.hypot(a.x - s.x, a.y - 9 - s.y) < 8 + body(a) - 4) {
+        const dmg = hit(s.from, a, s.mult, s.type)
+        if (dmg && s.status) applyStatus(s.from, a, s.type, s.status)
+        if (dmg && s.drain && !s.from.dead) s.from.hp = Math.min(s.from.maxHp, s.from.hp + Math.round(dmg * s.drain))
+        if (dmg && s.side === 'you') effPop(s.from, a, s.type)
+        rings.push({ x: s.x, y: s.y + 5, r: 0, max: 8, col: COL[s.type] ?? '#fff', t: 0 })
         s.life = 0
       }
     }
   }
   shots = shots.filter((s) => s.life > 0)
+  for (const b of beams) b.t += dt
+  beams = beams.filter((b) => b.t < BEAM_LIFE)
   for (const r of rings) r.t += dt
+  // spent rings go (they were never pruned before v3, so a long run kept every one)
+  for (let i = rings.length - 1; i >= 0; i--) if (rings[i].t >= 0.5) rings.splice(i, 1)
   pops = pops.filter((p) => (p.t += dt) < 1.1)
   // stairs down (once the miniboss is down), or the exit (once the boss is down)
   const guarded = foes.some((f) => f.mini && !f.dead)
   if (exit && [me, ...guestLeads].some((l) => !l.dead && dist(l, exit!) < 12)) {
     if (map === hand) {
       if (bossDown) end(true)
+    } else if (sealedNow()) {
+      if (time - sealedToast > 4) {
+        sealedToast = time
+        toast('The stairs are sealed. A switch on this floor opens them.')
+      }
     } else if (guarded) {
       if (time - sealedToast > 4) {
         sealedToast = time
@@ -1903,9 +2617,9 @@ function openNear(x: number, y: number) {
 }
 /** What the guest needs to draw this moment (positions are whole pixels). */
 function snapshot(): Snap {
-  const flags = (a: Actor) => (a.moving ? 1 : 0) | (a.hop > 0 ? 2 : 0) | (a.hurt > 0 ? 4 : 0) | (a.dead ? 8 : 0) | (a.sleep > 0 ? 16 : 0) | (a.dash > 0 ? 32 : 0) | (a.lunge > 0.1 ? 64 : 0) | (a.guard > 0 ? 128 : 0) | (a.wind > 0 ? (a.windMult > 1.35 ? 2048 : 256) : 0) | (a.brace > 0 ? 512 : 0) | (a.hide > 0 ? 1024 : 0) | (a.burn > 0 ? 4096 : 0) | (a.poison > 0 ? 8192 : 0) | (a.para > 0 ? 16384 : 0) | (a.slow > 0 ? 32768 : 0) | (a.frozen > 0 ? 65536 : 0)
+  const flags = (a: Actor) => (a.moving ? 1 : 0) | (a.hop > 0 ? 2 : 0) | (a.hurt > 0 ? 4 : 0) | (a.dead ? 8 : 0) | (a.sleep > 0 ? 16 : 0) | (a.dash > 0 ? 32 : 0) | (a.lunge > 0.1 ? 64 : 0) | (a.guard > 0 ? 128 : 0) | (a.wind > 0 ? (a.windMult > 1.35 ? 2048 : 256) : 0) | (a.brace > 0 ? 512 : 0) | (a.hide > 0 ? 1024 : 0) | (a.burn > 0 ? 4096 : 0) | (a.poison > 0 ? 8192 : 0) | (a.para > 0 ? 16384 : 0) | (a.slow > 0 ? 32768 : 0) | (a.frozen > 0 ? 65536 : 0) | (a.buff > 0 ? 131072 : 0) | (a.ward > 0 ? 262144 : 0)
   return {
-    a: [...party, ...foes].map((a) => [a.id, a.side === 'you' ? 1 : 0, a.dex, Math.round(a.x), Math.round(a.y), a.dir, Math.round(a.hp), Math.round(a.maxHp), flags(a), a.level, a.boss ? 1 : a.mini ? 2 : 0, a.name, +a.fade.toFixed(2), a.side === 'you' ? +a.cdA.toFixed(1) : +a.cd1.toFixed(1), a.side === 'you' ? +a.cdB.toFixed(1) : +a.cd2.toFixed(1), a.awake ? 1 : 0]),
+    a: [...party, ...foes].map((a) => [a.id, a.side === 'you' ? 1 : 0, a.dex, Math.round(a.x), Math.round(a.y), a.dir, Math.round(a.hp), Math.round(a.maxHp), flags(a), a.level, a.boss ? 1 : a.mini ? 2 : 0, a.name, +a.fade.toFixed(2), a.side === 'you' ? +(a.mcd[0] ?? 0).toFixed(1) : +a.cd1.toFixed(1), a.side === 'you' ? +(a.mcd[1] ?? 0).toFixed(1) : +a.cd2.toFixed(1), a.awake ? 1 : 0]),
     s: shots.map((x) => [Math.round(x.x), Math.round(x.y), x.type]),
     w: warnings.map((w) => [WKINDS.indexOf(w.kind), Math.round(w.x), Math.round(w.y), w.r, Math.round(w.x2 ?? 0), Math.round(w.y2 ?? 0), +w.t.toFixed(2), w.at, w.col, w.r0 ?? 0]),
     r: rings.filter((r) => r.t < 0.5).map((r) => [Math.round(r.x), Math.round(r.y), r.max, r.col, +r.t.toFixed(2)]),
@@ -1923,10 +2637,14 @@ function snapshot(): Snap {
     bk: blocks.map((b) => [...b.closed]),
     lv: lever?.on ? 1 : 0,
     sr: shrine?.used ? 1 : 0,
+    sw: floorSwitch?.on ? 1 : 0,
     bo: boulders.map((b) => [Math.round(b.x), Math.round(b.y), Math.round(b.spin)]),
     sl: [...slick].filter(([, at]) => at !== Infinity && at > time).map(([k, at]) => [k, +(at - time).toFixed(1)]),
     gl: +glow.toFixed(2),
     fp: firePools.map((p) => [Math.round(p.x), Math.round(p.y), p.r, +(p.until - time).toFixed(1)]),
+    // v3 (2026-12-01): each party Pokémon's four cooldowns, and your side's lane streaks
+    mc: party.map((a) => [a.id, ...a.mcd.map((c) => +c.toFixed(1))]),
+    bm: beams.map((b) => [Math.round(b.x), Math.round(b.y), Math.round(b.x2), Math.round(b.y2), b.w, b.col, +b.t.toFixed(2)]),
   } as unknown as Snap
 }
 const WKINDS: Warning['kind'][] = ['circle', 'lane', 'ring', 'safe']
@@ -1960,7 +2678,7 @@ function floorMap(n: number): DungeonMap {
   const deep = n > FLOORS ? run.deepLevel ?? lo : 0
   const base = deep ? deep - 1 : lo - 6 + (n - 1) * 2
   const prisoner = !!run.prison && run.prison === n && n < FLOORS
-  return generateFloor({ seed: run.seed, floor: n, name: hand.name, theme: hand.theme, dark: hand.dark, species: dexes, mini, levels: [base, base + 2], miniboss: n >= 2, bigChest: n === DEEP_LAST, coast: isExplore() && n === 1, prisoner })
+  return generateFloor({ seed: run.seed, floor: n, name: hand.name, theme: hand.theme, dark: hand.dark, species: dexes, mini, levels: [base, base + 2], miniboss: n >= 2, bigChest: n === DEEP_LAST, coast: isExplore() && n === 1, prisoner, packs: PACKS[run.dungeon] })
 }
 /**
  * Who is in the cage: a rare Pokémon of the island this dungeon belongs to, one you haven't
@@ -1980,9 +2698,21 @@ function pickPrisonDex(): number | undefined {
   const from = fresh.length ? fresh : pool
   return from.length ? from[Math.floor(Math.random() * from.length)] : undefined
 }
-/** A new run's roll for a caged Pokémon: about one run in twelve, on one of B1 to B3. */
+/**
+ * A new run's cage. The dungeon's own special Pokémon (Larvitar or Aron in Pier Hollow, Dratini in
+ * Glacier Grotto, Gible in Ember Crater) is locked up on one of B1 to B3 every run until you have
+ * freed it (Paul, 2026-12-01: rescued with a key and befriended, not thrown at after the boss).
+ * After that, the rare caged Pokémon of v2 comes about one run in twelve.
+ */
 function rollPrison(r: Run) {
-  if (test || Math.random() >= PRISON_CHANCE) return
+  if (test) return
+  const special = (DEEP[r.dungeon] ?? []).filter((d) => !latest().caught.includes(d))
+  if (special.length) {
+    r.prison = 1 + Math.floor(Math.random() * (FLOORS - 1))
+    r.prisonDex = special[Math.floor(Math.random() * special.length)]
+    return
+  }
+  if (Math.random() >= PRISON_CHANCE) return
   r.prison = 1 + Math.floor(Math.random() * (FLOORS - 1))
 }
 /** The boss's name, for the boss floor's lines. */
@@ -2001,7 +2731,7 @@ const floorLabel = (n: number) => (isExplore() ? (n === FLOORS ? 'the heart of i
  */
 function titleCard(n: number, extra = '') {
   const big = isExplore() && !test ? (n === FLOORS ? 'The heart' : `Clearing ${n}`) : n === FLOORS && !test ? `${bossName()}'s floor` : n > FLOORS ? `Deep B${n}` : `B${n}`
-  const line = [extra.trim(), map.modifier ? MOD_LINE[map.modifier] : ''].filter(Boolean).join(' ')
+  const line = [extra.trim(), map.modifier ? MOD_LINE[map.modifier] : '', sunny() ? "Castform's sunshine reaches down here." : ''].filter(Boolean).join(' ')
   hud.querySelector('.dg-title')?.remove()
   const el = document.createElement('div')
   el.className = 'dg-title'
@@ -2038,7 +2768,17 @@ async function loadFloor(n: number) {
     p.dash = 0
     p.stuck = 0
   })
-  const mk = (e: Entity) => makeActor('foe', e.dex!, e.level ?? 10, species.get(e.dex!)!, game.species(e.dex!)?.types ?? ['normal'], game.name(e.dex!), e.x * TILE + 8, e.y * TILE + 12, e.kind === 'boss', e.kind === 'miniboss')
+  const mk = (e: Entity) => {
+    const a = makeActor('foe', e.dex!, e.level ?? 10, species.get(e.dex!)!, game.species(e.dex!)?.types ?? ['normal'], game.name(e.dex!), e.x * TILE + 8, e.y * TILE + 12, e.kind === 'boss', e.kind === 'miniboss')
+    // a pack (v3): its members wake together, and the leader is a small miniboss of its own line
+    if (e.pack) a.pack = e.pack
+    if (e.leader) {
+      a.leader = true
+      a.hp = a.maxHp = Math.round(a.maxHp * LEADER_HP)
+      a.atk *= LEADER_ATK
+    }
+    return a
+  }
   foes = map.entities.filter((e) => (e.kind === 'enemy' || e.kind === 'boss' || e.kind === 'miniboss') && e.dex && species.get(e.dex)).map(mk)
   // a monster house's sleepers; Restless: everything is up and about
   for (const f of foes) {
@@ -2188,12 +2928,15 @@ function applySnap(raw: Snap) {
     bk?: number[][]
     lv?: number
     sr?: number
+    sw?: number
     bo?: [number, number, number][]
     sl?: [number, number][]
     gl?: number
     fp?: [number, number, number, number][]
     pz?: [number, number, number] | 0
     ky?: number
+    mc?: number[][]
+    bm?: [number, number, number, number, number, string, number][]
   }
   if (!map || !run || s.f !== run.floor) return
   snapsUsed++
@@ -2206,7 +2949,8 @@ function applySnap(raw: Snap) {
         loadSp(dex)
         continue
       }
-      a = makeActor(you ? 'you' : 'foe', dex, level, sp, game.species(dex)?.types ?? ['normal'], name, x, y, kind === 1, kind === 2)
+      // our own Pokémon know the four we chose (Start.moves); a friend's draw no buttons here
+      a = makeActor(you ? 'you' : 'foe', dex, level, sp, game.species(dex)?.types ?? ['normal'], name, x, y, kind === 1, kind === 2, guestMoves.get(id))
       a.id = id
       actors.set(id, a)
     }
@@ -2245,8 +2989,9 @@ function applySnap(raw: Snap) {
     a.hide = fl & 1024 ? 0.1 : 0
     a.fade = fade
     if (you) {
-      a.cdA = cd1
-      a.cdB = cd2
+      // an older host sends only two cooldowns here; `mc` below carries all four
+      a.mcd[0] = cd1
+      if (a.mcd.length > 1) a.mcd[1] = cd2
     } else {
       a.cd1 = cd1
       a.cd2 = cd2
@@ -2256,10 +3001,17 @@ function applySnap(raw: Snap) {
     a.para = fl & 16384 ? 0.1 : 0
     a.slow = fl & 32768 ? 0.1 : 0
     a.frozen = fl & 65536 ? 0.1 : 0
+    a.buff = fl & 131072 ? 0.1 : 0
+    a.ward = fl & 262144 ? 0.1 : 0
     a.awake = !!awake
     seen.add(id)
   }
   for (const id of [...actors.keys()]) if (!seen.has(id)) actors.delete(id)
+  for (const [id, ...cds] of s.mc ?? []) {
+    const a = actors.get(id)
+    if (a) cds.forEach((c, i) => i < a.mcd.length && (a.mcd[i] = c))
+  }
+  beams = (s.bm ?? []).map(([x, y, x2, y2, w, col, t]) => ({ x, y, x2, y2, w, col, t }))
   party = [...actors.values()].filter((a) => a.side === 'you')
   foes = [...actors.values()].filter((a) => a.side === 'foe')
   lead = Math.max(0, party.findIndex((a) => a.id === guestLeadId))
@@ -2302,6 +3054,7 @@ function applySnap(raw: Snap) {
   })
   if (lever) lever.on = !!s.lv
   if (shrine) shrine.used = !!s.sr
+  if (floorSwitch) floorSwitch.on = !!s.sw
   boulders = (s.bo ?? []).map(([x, y, spin]) => ({ x, y, dx: 0, dy: 0, left: 0, hit: new Set<number>(), spin }))
   for (const [k, at] of [...slick]) if (at !== Infinity) slick.delete(k)
   for (const [k, left] of s.sl ?? []) slick.set(k, time + left)
@@ -2309,6 +3062,7 @@ function applySnap(raw: Snap) {
   firePools = someone ? (s.fp ?? []).map(([x, y, r, left]) => ({ x, y, r, until: time + left, tick: 1, from: someone })) : []
 }
 let inputAt = 0
+let heldAt = 0 // guest: when a held move key was last sent
 function guestUpdate(dt: number) {
   time += dt
   shake = Math.max(0, shake - dt)
@@ -2319,6 +3073,8 @@ function guestUpdate(dt: number) {
     a.dash = Math.max(0, a.dash - dt)
     a.dashCd -= dt
     a.lunge = Math.max(0, a.lunge - dt)
+    // our own cooldowns run down here between snapshots, so the move strip fills smoothly
+    for (let i = 0; i < a.mcd.length; i++) a.mcd[i] = Math.max(0, a.mcd[i] - dt)
     if (a.id !== guestLeadId && a.tx !== undefined && a.ty !== undefined) {
       // others ease toward where the host says they are
       const k = Math.min(1, dt * 12)
@@ -2328,7 +3084,10 @@ function guestUpdate(dt: number) {
   }
   for (const r of rings) r.t += dt
   for (const p of pops) p.t += dt
+  for (const b of beams) b.t += dt
+  for (const w of warnings) w.t = Math.min(w.at, w.t + dt)
   tickPrison(dt)
+  tickFloorLife(dt)
   if (actors.get(guestLeadId)?.dead) switchGuestLead()
   const me = actors.get(guestLeadId)
   if (state !== 'play' || !me || me.dead) {
@@ -2353,6 +3112,13 @@ function guestUpdate(dt: number) {
       me.dashDir = [mx / Math.hypot(mx, my), my / Math.hypot(mx, my)]
     } else walk(me, 0, 0, dt)
   }
+  // a held move key: ask the host again whenever that move is ready (it stays quiet if nothing is in reach)
+  if (time - heldAt > 0.15)
+    for (let i = 0; i < 4; i++)
+      if (keys.has(String(i + 1)) && (me.mcd[i] ?? 0) <= 0) {
+        guestActs.push(`h${i + 1}`)
+        heldAt = time
+      }
   // the shrine's prompt, for our own lead (the host runs the trade)
   if (shrine && !shrine.used) {
     const near = dist(me, shrine) < 12
@@ -2408,8 +3174,9 @@ function drawActor(g: CanvasRenderingContext2D, a: Actor, cx: number, cy: number
     g.drawImage(scratch, Math.round(x - anim.ax), Math.round(y - anim.ay))
   } else drawFrame(g, anim, f, a.dir, x, y)
   // a status shows as a small mark over its head, in the status's colour, pulsing slowly
-  if (a.side === 'foe' && !a.dead) {
-    const marks = [a.burn > 0 && '#ff9a50', a.poison > 0 && '#c070e8', a.para > 0 && '#ffe040', (a.slow > 0 || a.frozen > 0) && '#80c8ff'].filter(Boolean) as string[]
+  // your side shows a support move's lift (orange) and guard (pale blue) the same way (v3)
+  if (!a.dead) {
+    const marks = (a.side === 'foe' ? [a.burn > 0 && '#ff9a50', a.poison > 0 && '#c070e8', a.para > 0 && '#ffe040', (a.slow > 0 || a.frozen > 0) && '#80c8ff'] : [a.buff > 0 && '#ff8a40', a.ward > 0 && '#a8d8ff']).filter(Boolean) as string[]
     const top = Math.round(y - anim.ay - 3)
     marks.forEach((c, i) => {
       g.globalAlpha = 0.65 + 0.35 * Math.sin(a.t * 3 + i)
@@ -2422,57 +3189,43 @@ function drawActor(g: CanvasRenderingContext2D, a: Actor, cx: number, cy: number
 }
 // sprite rows: 0 down, 1 down-right, 2 right … 7 down-left
 const DIRV: [number, number][] = [[0, 1], [0.7, 0.7], [1, 0], [0.7, -0.7], [0, -1], [-0.7, -0.7], [-1, 0], [-0.7, 0.7]]
+/**
+ * A trap, painted in art.ts (2026-12-01): spikes in a steel plate that rise through their cycle,
+ * a puffball cluster that sags while it recovers, a red gem that goes dull once tripped, and a
+ * grooved plate showing the boulder's line. Slick ice is drawn with the ground (drawGround).
+ */
 function drawTrap(g: CanvasRenderingContext2D, tr: Trap, cx: number, cy: number) {
-  const x = Math.round(tr.x - cx - 6)
-  const y = Math.round(tr.y - cy - 5)
+  const x = Math.round(tr.x - cx)
+  const y = Math.round(tr.y - cy)
   if (tr.kind === 'spikes') {
     const ph = tr.t % SPIKE_CYCLE
     const up = ph > SPIKE_CYCLE - 0.6
     const rising = !up && ph > SPIKE_CYCLE - 1.0
-    g.fillStyle = '#3a3632'
-    g.fillRect(x, y, 12, 10)
-    g.fillStyle = '#58524a'
-    g.fillRect(x + 1, y + 1, 10, 8)
-    g.fillStyle = up ? '#e8e4dc' : rising ? '#9a948a' : '#2a2622'
-    for (const [sx, sy] of [[2, 2], [7, 2], [4, 5], [9, 6], [2, 7]]) g.fillRect(x + sx, y + sy - (up ? 2 : 0), 1, up ? 3 : 1)
-  } else if (tr.kind === 'spores') {
-    g.fillStyle = '#4a5a2a'
-    g.fillRect(x + 2, y + 3, 8, 5)
-    g.fillStyle = tr.cd > 0 ? '#5a6a3a' : '#9ac050'
-    g.fillRect(x + 4, y + 4, 4, 2)
-  } else if (tr.kind === 'boulders') {
-    // a cracked stone plate, with a scuff showing which way the boulder runs
-    g.fillStyle = '#4a4238'
-    g.fillRect(x, y + 1, 12, 8)
-    g.fillStyle = tr.cd > 0 ? '#5e564a' : '#7a7062'
-    g.fillRect(x + 1, y + 2, 10, 6)
-    g.fillStyle = '#4a4238'
-    if (tr.dir === 'v') g.fillRect(x + 5, y + 2, 2, 6)
-    else g.fillRect(x + 1, y + 4, 10, 2)
-  } else if (tr.kind === 'alarm' && !tr.used) {
-    g.fillStyle = '#4a2a2a'
-    g.fillRect(x + 1, y + 1, 10, 8)
-    g.fillStyle = '#c84848'
-    g.fillRect(x + 4, y + 3, 4, 4)
-  }
+    drawTrapArt(g, 'spikes', up ? 'up' : rising ? 'rise' : 'down', map.theme, x, y)
+  } else if (tr.kind === 'spores' || tr.kind === 'boulders') drawTrapArt(g, tr.kind, tr.cd > 0 ? 'spent' : 'ready', map.theme, x, y, tr.dir)
+  else if (tr.kind === 'alarm') drawTrapArt(g, 'alarm', tr.used ? 'spent' : 'ready', map.theme, x, y)
 }
-/** The floor underfoot, drawn before the light: shallow water, slick ice. */
+/**
+ * The floor underfoot, drawn before the light: the slow life of water and lava (drifting glints,
+ * swells and the odd ember), the torches' flames, a Flooded floor's shallows, fire pools and
+ * slick ice. All of it moves slowly; nothing flashes.
+ */
 function drawGround(g: CanvasRenderingContext2D, cx: number, cy: number) {
   const x0 = Math.floor(cx / TILE)
   const y0 = Math.floor(cy / TILE)
-  for (const r of map.wet ?? [])
-    for (let ty = Math.max(r.y, y0); ty < Math.min(r.y + r.h, y0 + VH / TILE + 2); ty++)
-      for (let tx = Math.max(r.x, x0); tx < Math.min(r.x + r.w, x0 + VW / TILE + 2); tx++) {
-        if (!walkableTile(baked.at(tx, ty))) continue
-        const px = tx * TILE - cx
-        const py = ty * TILE - cy
-        g.fillStyle = 'rgba(58,110,170,0.42)'
-        g.fillRect(px, py, TILE, TILE)
-        // a slow glint drifting across
-        const k = (time * 0.6 + tx * 0.37 + ty * 0.71) % 3
-        g.fillStyle = 'rgba(170,210,240,0.55)'
-        if (k < 1) g.fillRect(px + 3 + Math.floor(k * 8), py + 5 + ((tx + ty) % 3) * 3, 3, 1)
-      }
+  const x1 = x0 + Math.ceil(VW / TILE)
+  const y1 = y0 + Math.ceil(VH / TILE)
+  drawLiquidLife(g, x0, y0, x1, y1, cx, cy, (tx, ty) => baked.at(tx, ty) === T.Water, map.theme === 'volcano', time)
+  // each torch's flame leans and settles on its own beat (the post and bowl are in the floor)
+  for (const p of map.props) {
+    if (p.kind !== 'torch' || p.x < x0 - 1 || p.x > x1 || p.y < y0 - 1 || p.y > y1 + 1) continue
+    g.drawImage(flameFrame(Math.floor(time * 4.5 + p.x * 1.7 + p.y * 2.3)), p.x * TILE + 5 - cx, p.y * TILE - 3 - cy)
+  }
+  if (map.wet?.length) {
+    const inWet = (tx: number, ty: number) => (walkableTile(baked.at(tx, ty)) || baked.at(tx, ty) === T.Water) && map.wet!.some((r) => tx >= r.x && tx < r.x + r.w && ty >= r.y && ty < r.y + r.h)
+    g.drawImage(wetLayer(map, map.w, map.h, inWet), cx, cy, VW, VH, 0, 0, VW, VH)
+    drawLiquidLife(g, x0, y0, x1, y1, cx, cy, inWet, false, time + 1.7)
+  }
   for (const fp of firePools) {
     // a burning patch: a dark scorch with a slow orange shimmer, fading out at the end
     const k = Math.min(1, (fp.until - time) / 0.8)
@@ -2498,11 +3251,12 @@ function drawGround(g: CanvasRenderingContext2D, cx: number, cy: number) {
     const px = tx * TILE - cx
     const py = ty * TILE - cy
     const fade = at === Infinity ? 1 : Math.min(1, (at - time) / 1.5)
-    // a cyan sheet with white streaks, so it reads on a cave floor and on an ice one
-    g.fillStyle = `rgba(120,200,250,${0.42 * fade})`
-    g.fillRect(px, py, TILE, TILE)
-    g.fillStyle = `rgba(255,255,255,${0.8 * fade})`
-    for (const [sx, sy] of [[2, 4], [3, 3], [4, 2], [9, 11], [10, 10], [11, 9], [12, 8]]) g.fillRect(px + sx, py + sy, 1, 1)
+    // a glassy sheet with reflections, rimmed where the patch ends, so it reads on any floor
+    const on = (x: number, y: number) => (slick.get(y * map.w + x) ?? 0) > time
+    const edges = (on(tx, ty - 1) ? 0 : 1) | (on(tx + 1, ty) ? 0 : 2) | (on(tx, ty + 1) ? 0 : 4) | (on(tx - 1, ty) ? 0 : 8)
+    g.globalAlpha = fade
+    g.drawImage(slickTile(edges), px, py)
+    g.globalAlpha = 1
   }
 }
 /** Shut doors and gates, the lever, the shrine and rolling boulders: drawn over traps, before the light. */
@@ -2515,121 +3269,28 @@ function drawFixtures(g: CanvasRenderingContext2D, cx: number, cy: number) {
       const px = tx * TILE - cx
       const py = ty * TILE - cy
       const h = Math.round(TILE * Math.min(1, b.t / 0.3))
-      const top = py + TILE - h
-      if (b.kind === 'door') {
-        g.fillStyle = '#3a3229'
-        g.fillRect(px, top, TILE, h)
-        g.fillStyle = '#5a5044'
-        g.fillRect(px + 1, top + 1, TILE - 2, h - 2)
-        g.fillStyle = '#3a3229'
-        for (let r = top + 5; r < py + TILE - 1; r += 5) g.fillRect(px + 1, r, TILE - 2, 1)
-      } else {
-        g.fillStyle = '#2e2a26'
-        g.fillRect(px, top, TILE, 2)
-        g.fillStyle = '#7a746c'
-        for (let c = 1; c < TILE; c += 4) g.fillRect(px + c, top, 2, h)
-      }
+      if (b.kind === 'door') drawDoor(g, px, py, h, map.theme)
+      else drawGate(g, px, py, h)
     }
   if (lever) {
-    const x = Math.round(lever.x - cx)
-    const y = Math.round(lever.y - cy)
-    g.fillStyle = '#3a3229'
-    g.fillRect(x - 5, y - 2, 10, 3)
-    g.fillStyle = '#8a8070'
-    const d = lever.on ? 1 : -1
-    for (let i = 0; i < 6; i++) g.fillRect(x + d * Math.floor(i / 2), y - 3 - i, 1, 1)
-    g.fillStyle = lever.on ? '#f8d060' : '#c84848'
-    g.fillRect(x + d * 3 - 1, y - 10, 3, 2)
+    const a = leverArt(map.theme, lever.on)
+    g.drawImage(a.img, Math.round(lever.x - cx - a.ax), Math.round(lever.y - cy - a.ay))
   }
   if (shrine) {
-    const x = Math.round(shrine.x - cx)
-    const y = Math.round(shrine.y - cy)
-    g.fillStyle = '#4e4a44'
-    g.fillRect(x - 6, y - 4, 12, 4)
-    g.fillStyle = '#8a857c'
-    g.fillRect(x - 4, y - 12, 8, 8)
-    g.fillStyle = '#b8b2a8'
-    g.fillRect(x - 5, y - 14, 10, 2)
-    g.fillStyle = shrine.used ? '#6a6660' : '#c8f0d8'
-    g.fillRect(x - 1, y - 10, 2, 3)
+    const a = shrineArt(map.theme, shrine.used)
+    g.drawImage(a.img, Math.round(shrine.x - cx - a.ax), Math.round(shrine.y - cy - a.ay))
   }
-  for (const b of boulders) {
-    const x = Math.round(b.x - cx)
-    const y = Math.round(b.y - cy)
-    g.fillStyle = 'rgba(0,0,0,0.35)'
-    g.fillRect(x - 6, y - 1, 12, 2)
-    g.fillStyle = '#5a5248'
-    g.beginPath()
-    g.arc(x, y - 7, 7, 0, Math.PI * 2)
-    g.fill()
-    g.fillStyle = '#8a8274'
-    g.beginPath()
-    g.arc(x - 1, y - 8, 5, 0, Math.PI * 2)
-    g.fill()
-    // a mark that turns as it rolls
-    const a = b.spin / 7
-    g.fillStyle = '#4a4238'
-    g.fillRect(Math.round(x + Math.cos(a) * 3) - 1, Math.round(y - 7 + Math.sin(a) * 3) - 1, 2, 2)
-  }
+  // a boulder's cracks turn as it rolls
+  for (const b of boulders) drawBoulder(g, Math.round(b.x - cx), Math.round(b.y - cy), b.spin / 7, map.theme)
 }
+/**
+ * A pot, chest, big chest, supply crate or the iron key chest (art.ts, 2026-12-01): clay with a
+ * cream band, wood with gold bands and a lock, a red-lacquered big chest with a gem, pine with rope,
+ * steel with a brass lock. Opened, a pot lies broken and a chest stands with its lid up.
+ */
 function drawThing(g: CanvasRenderingContext2D, th: Thing, cx: number, cy: number) {
-  const x = Math.round(th.x - cx)
-  const y = Math.round(th.y - cy)
-  if (th.kind === 'pot') {
-    if (th.open) {
-      g.fillStyle = '#6a4a32'
-      g.fillRect(x - 4, y - 2, 3, 2)
-      g.fillRect(x + 1, y - 1, 3, 2)
-      return
-    }
-    g.fillStyle = '#5a3a24'
-    g.fillRect(x - 4, y - 9, 8, 9)
-    g.fillStyle = '#a0683e'
-    g.fillRect(x - 3, y - 8, 6, 7)
-    g.fillStyle = '#c88a54'
-    g.fillRect(x - 2, y - 10, 4, 2)
-    return
-  }
-  if (th.holdsKey) {
-    // the iron chest that holds the cage's key: grey steel, dark bands, a brass lock
-    g.fillStyle = '#262c38'
-    g.fillRect(x - 6, y - 10, 12, 10)
-    g.fillStyle = th.open ? '#3c4454' : '#8a96ac'
-    g.fillRect(x - 5, y - (th.open ? 6 : 9), 10, th.open ? 5 : 8)
-    if (!th.open) {
-      g.fillStyle = '#c0cce0'
-      g.fillRect(x - 5, y - 9, 10, 1)
-      g.fillStyle = '#4c566c'
-      g.fillRect(x - 5, y - 6, 10, 1)
-      g.fillRect(x - 3, y - 9, 1, 8)
-      g.fillRect(x + 2, y - 9, 1, 8)
-      g.fillStyle = '#f8d060'
-      g.fillRect(x - 1, y - 6, 2, 2)
-      g.fillStyle = '#6a4410'
-      g.fillRect(x - 1, y - 5, 1, 1)
-    }
-    return
-  }
-  if (th.free) {
-    // a supply crate: plain wood with two rope bands
-    g.fillStyle = '#3a2410'
-    g.fillRect(x - 6, y - 10, 12, 10)
-    g.fillStyle = th.open ? '#5a3a1c' : '#b88a52'
-    g.fillRect(x - 5, y - (th.open ? 6 : 9), 10, th.open ? 5 : 8)
-    if (!th.open) {
-      g.fillStyle = '#e8d8a8'
-      g.fillRect(x - 3, y - 9, 1, 8)
-      g.fillRect(x + 2, y - 9, 1, 8)
-    }
-    return
-  }
-  const w = th.big ? 16 : 12
-  g.fillStyle = '#3a2410'
-  g.fillRect(x - w / 2, y - 10, w, 10)
-  g.fillStyle = th.open ? '#5a3a1c' : th.big ? '#c89838' : '#a0683a'
-  g.fillRect(x - w / 2 + 1, y - (th.open ? 6 : 9), w - 2, th.open ? 5 : 8)
-  g.fillStyle = th.open ? '#2a1a0c' : '#f8d060'
-  g.fillRect(x - 1, y - 6, 2, 2)
+  const kind = th.kind === 'pot' ? 'pot' : th.holdsKey ? 'iron' : th.free ? 'crate' : th.big ? 'big' : 'chest'
+  drawThingArt(g, kind, th.open, Math.round(th.x - cx), Math.round(th.y - cy))
 }
 /** How far a Pokémon's body reaches from its foot (left, right, top), from its first Idle frame. */
 const bodyBoxes = new Map<number, { l: number; r: number; t: number }>()
@@ -2667,36 +3328,18 @@ const ease = (k: number) => {
  * top beam, it hops, then fades away toward the island with a few slow sparkles.
  */
 function drawPrison(g: CanvasRenderingContext2D, p: Prison, cx: number, cy: number) {
-  const C = cageTones(map.theme)
   const sp = species.get(p.dex)
   const px = Math.round(p.x - cx)
   const py = Math.round(p.y - cy)
-  const box = sp ? bodyBox(p.dex, sp.anims.Idle) : { l: -8, r: 8, t: -16 }
-  // a box seen from above and in front: the front face, with the back face and the roof 5 px higher
-  const hw = Math.max(9, Math.min(20, Math.max(-box.l, box.r) + 3))
-  const W = 2 * hw
-  const L = px - hw
-  const R = px + hw
-  const D = 5
-  const Fb = py + 3 // the front face's bottom
-  const Ft = Fb - Math.max(18, Math.min(44, -box.t + 7)) // and its top
-  const Bt = Ft - D
-  const Bb = Fb - D
+  // a box seen from above and in front, sized to the Pokémon (art.ts draws its layers)
+  const cage = cageBox(px, py, sp ? bodyBox(p.dex, sp.anims.Idle) : { l: -8, r: 8, t: -16 })
+  const hw = cage.W / 2
   const k = p.state === 0 ? 0 : p.state === 2 ? 1 : ease(p.t / 0.6) // the front bars sliding up
   const rect = (c: string, x: number, y: number, w: number, h: number) => {
     g.fillStyle = c
     g.fillRect(x, y, w, h)
   }
-  // the floor of the cage: a stone slab, or planks outdoors, with its front edge
-  rect(C.base[2], L - 2, Bb - 1, W + 4, Fb - Bb + 6)
-  rect(C.base[1], L - 1, Bb, W + 2, Fb - Bb + 2)
-  if (C.wood) for (let x = L + 4; x < R - 1; x += 6) rect(C.base[2], x, Bb, 1, Fb - Bb + 2)
-  rect(C.base[0], L - 1, Fb + 2, W + 2, 1)
-  rect(C.base[1], L - 1, Fb + 3, W + 2, 1)
-  // the back face in shade: its beam, posts and bars, seen between the front bars
-  rect(C.bar[2], L, Bt, W, 2)
-  for (const x of [L, R - 1]) rect(C.bar[2], x, Bt, 1, Bb - Bt)
-  for (let x = L + 4; x < R - 2; x += 5) rect(C.bar[2], x, Bt + 2, 1, Bb - Bt - 2)
+  drawCageBack(g, cage, map.theme)
   // the Pokémon: it watches whoever comes near, hops when the cage opens, then fades away
   const me = viewTarget()
   if (sp && p.state !== 2) {
@@ -2718,56 +3361,10 @@ function drawPrison(g: CanvasRenderingContext2D, p: Prison, cx: number, cy: numb
     g.globalAlpha = 1
     ng.globalAlpha = 1
   }
-  // the roof: bars running back from the front beam
-  rect(C.bar[2], L - 2, Bt - 1, W + 4, D + 1)
-  rect(C.bar[1], L - 1, Bt, W + 2, D)
-  for (let x = L + 2; x < R - 2; x += 5) rect(C.bar[0], x, Bt, 1, D)
-  // the front bars (sliding up into the beam as it opens), between the top beam and the bottom rail
-  const barTop = Ft + 3
-  const barBottom = Math.round(Fb - 2 - (Fb - 2 - barTop) * k)
-  if (barBottom > barTop)
-    for (let x = L + 2; x < R - 2; x += 5) {
-      rect(C.bar[0], x, barTop, 1, barBottom - barTop)
-      rect(C.bar[1], x + 1, barTop, 1, barBottom - barTop)
-      if (k > 0) rect(C.bar[2], x, barBottom - 1, 2, 1)
-    }
-  rect(C.bar[2], L - 2, Ft - 1, W + 4, 4)
-  rect(C.bar[0], L - 1, Ft, W + 2, 1)
-  rect(C.bar[1], L - 1, Ft + 1, W + 2, 1)
-  rect(C.bar[2], L - 2, Fb - 2, W + 4, 4)
-  rect(C.bar[0], L - 1, Fb - 1, W + 2, 1)
-  rect(C.bar[1], L - 1, Fb, W + 2, 1)
-  // the front corner posts, from the roof to the slab
-  for (const x of [L - 1, R - 1]) {
-    rect(C.bar[2], x - 1, Bt - 1, 4, Fb - Bt + 3)
-    rect(C.bar[0], x, Bt, 1, Fb - Bt + 1)
-    rect(C.bar[1], x + 1, Bt, 1, Fb - Bt + 1)
-  }
-  if (C.snow) {
-    rect(C.snow, L - 2, Bt - 2, W + 4, 2)
-    for (let x = L + 1; x < R - 1; x += 7) rect(C.snow, x, Bt, 2, 1)
-  }
-  if (C.rope)
-    for (const x of [L - 1, R - 1])
-      for (const y of [Ft, Fb - 1]) {
-        rect(C.rope[1], x - 1, y, 4, 2)
-        rect(C.rope[0], x - 1, y, 4, 1)
-      }
+  // the roof, the front bars (sliding up into the beam as it opens), rails, posts, rope or rivets
+  drawCageFront(g, cage, map.theme, k)
   // the brass padlock hanging on the bottom rail, dropping away as it opens
-  if (p.state === 0 || (p.state === 1 && p.t < 0.45)) {
-    const drop = p.state === 1 ? Math.round(ease(p.t / 0.45) * 5) : 0
-    g.globalAlpha = p.state === 1 ? 1 - ease(p.t / 0.45) : 1
-    const lx = px - 2
-    const ly = Fb - 3 + drop
-    rect('#6a4410', lx + 1, ly - 2, 3, 1)
-    rect('#6a4410', lx + 1, ly - 1, 1, 1)
-    rect('#6a4410', lx + 3, ly - 1, 1, 1)
-    rect('#6a4410', lx, ly, 5, 5)
-    rect('#f8d060', lx + 1, ly + 1, 3, 3)
-    rect('#c89838', lx + 1, ly + 3, 3, 1)
-    rect('#6a4410', lx + 2, ly + 2, 1, 2)
-    g.globalAlpha = 1
-  }
+  if (p.state === 0 || (p.state === 1 && p.t < 0.45)) drawCageLock(g, px, cage.Fb, p.state === 1 ? ease(p.t / 0.45) : 0)
   // a few slow sparkles rising as it leaves
   if (p.state === 1)
     for (let i = 0; i < 7; i++) {
@@ -2792,19 +3389,17 @@ function render() {
   fg.drawImage(baked.color, cx, cy, VW, VH, 0, 0, VW, VH)
   ng.drawImage(baked.normal, cx, cy, VW, VH, 0, 0, VW, VH)
   // the way on: stairs on B1 to B3 (glowing once unguarded), the exit on the last floor (once the boss is down)
-  if (exit) {
-    const open = map === hand ? bossDown : !foes.some((f) => f.mini && !f.dead)
-    const ex = exit.x - cx - 7
-    const ey = exit.y - cy - 7
-    fg.fillStyle = open ? '#3a2e1a' : '#1a1814'
-    fg.fillRect(ex, ey, 14, 14)
-    fg.fillStyle = open ? '#c8a050' : '#4a4236'
-    for (let i = 0; i < 4; i++) fg.fillRect(ex + 2, ey + 2 + i * 3, 10 - i * 2, 2)
-  }
+  const exitOpen = !!exit && !sealedNow() && (map === hand ? bossDown : !foes.some((f) => f.mini && !f.dead))
+  if (exit) drawStairs(fg, Math.round(exit.x - cx), Math.round(exit.y - cy), exitOpen, map.theme)
+  // sealed stairs (v3): a stone slab lies over them until the switch is pressed
+  if (exit && sealedNow()) drawDoor(fg, Math.round(exit.x - cx - 8), Math.round(exit.y - cy - 8), 16, map.theme)
+  // Kecleon's rug lies on the floor in front of the stall
+  if (shop) fg.drawImage(shopRug(5, 3), (shop.tx - 2) * TILE - cx, (shop.ty + 1) * TILE - cy)
   // traps and things are lit like the floor, so in the dark you only see them near light
   drawGround(fg, cx, cy)
   for (const tr of traps) drawTrap(fg, tr, cx, cy)
   for (const th of things) drawThing(fg, th, cx, cy)
+  if (floorSwitch) drawSwitch(fg, floorSwitch.x - cx, floorSwitch.y - cy, floorSwitch.on, map.theme, time)
   drawFixtures(fg, cx, cy)
   // Pokémon and trees in one depth order, so you walk behind a tree rather than over it; a tree
   // that hides one of your Pokémon turns see-through (2026-11-18, Paul)
@@ -2822,6 +3417,7 @@ function render() {
   }
   const pz = prison
   if (pz && pz.x > cx - 40 && pz.x < cx + VW + 40 && pz.y > cy - 20 && pz.y < cy + VH + 60) items.push({ y: pz.y, draw: () => drawPrison(fg, pz, cx, cy) })
+  floorLifeItems(items, cx, cy)
   for (const t of baked.tall) {
     const x = Math.round(t.x - cx)
     const y = Math.round(t.y - cy)
@@ -2857,8 +3453,14 @@ function render() {
     const k = t < 0.5 ? ease(t / 0.5) : 1 - ease((t - 0.5) / 2.3)
     if (k > 0) lights.push({ x: prison.x - cx, y: prison.y - cy - 12, z: 16, r: 64, color: [1, 0.94, 0.8], power: 1.5 * k })
   }
-  // only the lantern and fire light a dark room
-  const own: Light[] = [{ x: me.x - cx, y: me.y - cy - 10, z: 22, r: (110 + 36 * gk) * (fog < 1 ? 0.65 : 1), color: [1, 0.93, 0.82], power: 1.25 + 0.35 * gk }]
+  // open stairs glow softly from below, so the way on reads across a dark room
+  if (exit && exitOpen) lights.push({ x: exit.x - cx, y: exit.y - cy - 2, z: 6, r: 30, color: [1, 0.82, 0.5], power: 0.9 })
+  // only the lantern and fire light a dark room; the lantern is warm and wide, its colour the place's
+  // own (2026-12-01, Paul: the caves were "too dark and murky")
+  const sky = themeLight(map)
+  // Castform's sunshine: the whole floor is brighter and warmer for its hour
+  if (sunny()) sky.ambient = [Math.min(1, sky.ambient[0] * 1.28 + 0.08), Math.min(1, sky.ambient[1] * 1.22 + 0.06), Math.min(1, sky.ambient[2] * 1.08 + 0.02)]
+  const own: Light[] = [{ x: me.x - cx, y: me.y - cy - 10, z: 22, r: (sky.reach + 36 * gk) * (fog < 1 ? 0.65 : 1), color: sky.lantern, power: sky.power + 0.3 * gk }]
   for (const a of [...party, ...foes]) if (!a.dead && a.types.includes('fire')) own.push({ x: a.x - cx, y: a.y - cy - 8, z: 12, r: 40, color: [1, 0.6, 0.3], power: 1.1 })
   for (const s of shots) if (s.type === 'fire') own.push({ x: s.x - cx, y: s.y - cy, z: 8, r: 22, color: [1, 0.6, 0.3], power: 1.2 })
   for (const fp of firePools) own.push({ x: fp.x - cx, y: fp.y - cy - 4, z: 8, r: 34, color: [1, 0.5, 0.2], power: 1.0 * Math.min(1, (fp.until - time) / 0.8) })
@@ -2868,9 +3470,9 @@ function render() {
   // brighter, in warm sun)
   if (OUTDOOR[map.theme]) {
     sunlight(fg, map.theme)
+    if (sunny()) sunlight(fg, 'shore') // Castform's sun on top: the warm wash of the beach
     return afterLight(cx, cy)
   }
-  const amb = 1 - map.dark * 0.92
   const dark = map.special?.kind === 'dark' ? map.special : null
   const dx0 = dark ? (dark.x - 1) * TILE - cx : 0
   const dy0 = dark ? (dark.y - 1) * TILE - cy : 0
@@ -2881,7 +3483,7 @@ function render() {
     dng.globalCompositeOperation = 'copy'
     dng.drawImage(ncv, 0, 0)
   }
-  applyLighting(fg, ng, [amb * 0.85, amb * 0.9, amb * 1.1], [...lights, ...own])
+  applyLighting(fg, ng, sky.ambient, [...lights, ...own])
   if (seesDark) {
     applyLighting(dfg, dng, [0.02, 0.02, 0.04], own)
     fg.save()
@@ -2921,55 +3523,129 @@ function sunlight(g: CanvasRenderingContext2D, theme: string) {
   g.fillRect(0, 0, VW, VH)
   g.restore()
 }
+// ---------- the red outlines (v3) ----------
+/**
+ * Every enemy attack is drawn first as a red outline of exactly where it lands (Dungeon v3,
+ * 2026-12-01, Paul: "a really brief indicator/heads up ... so that you can get out of range").
+ * The shape is laid down pixel by pixel from the same tests that land the hit (inOval for a
+ * circle or a ring, the distance to a segment for a lane), so it is crisp at game scale and
+ * honest: a dark edge, a FireRed red line inside it, a faint red body, and a stronger red that
+ * fills out from the attacker (a lane) or the middle (a circle) as it charges. When the fill
+ * reaches the edge, it lands. The Perish Song's safe ring keeps its green.
+ */
+interface WarnShape {
+  x0: number
+  y0: number
+  w: number
+  h: number
+  k: Float32Array // each pixel's place in the fill, 0 to 1 (-1 outside)
+  edge: Uint8Array // 1 the dark edge, 2 the bright line inside it
+  cv: HTMLCanvasElement
+  g: CanvasRenderingContext2D
+  img: ImageData
+  px: Uint32Array
+  step: number // the fill step last painted
+  used: number
+}
+const warnShapes = new Map<string, WarnShape>()
+/** A colour as one little-endian RGBA word for ImageData. */
+const rgba = (hex: string, a: number) => ((Math.round(a * 255) << 24) | (parseInt(hex.slice(5, 7), 16) << 16) | (parseInt(hex.slice(3, 5), 16) << 8) | parseInt(hex.slice(1, 3), 16)) >>> 0
+const WARN_INK = {
+  red: { edge: rgba('#5c1408', 1), line: rgba('#f04028', 1), body: rgba('#f04028', 0.14), fill: rgba('#f04028', 0.5) },
+  safe: { edge: rgba('#18502a', 1), line: rgba('#80e878', 1), body: rgba('#80e878', 0.14), fill: rgba('#80e878', 0.34) },
+}
+function warnShape(w: Warning): WarnShape {
+  const key = `${w.kind}|${Math.round(w.x)}|${Math.round(w.y)}|${w.r}|${w.r0 ?? 0}|${Math.round(w.x2 ?? 0)}|${Math.round(w.y2 ?? 0)}`
+  const had = warnShapes.get(key)
+  if (had) {
+    had.used = time
+    return had
+  }
+  const lane = w.kind === 'lane'
+  const x0 = Math.floor((lane ? Math.min(w.x, w.x2!) : w.x) - w.r - 2)
+  const x1 = Math.ceil((lane ? Math.max(w.x, w.x2!) : w.x) + w.r + 2)
+  const y0 = Math.floor((lane ? Math.min(w.y, w.y2!) - w.r : w.y - w.r * 0.6) - 2)
+  const y1 = Math.ceil((lane ? Math.max(w.y, w.y2!) + w.r : w.y + w.r * 0.6) + 2)
+  const W = Math.max(1, x1 - x0)
+  const H = Math.max(1, y1 - y0)
+  const k = new Float32Array(W * H).fill(-1)
+  const dx = (w.x2 ?? w.x) - w.x
+  const dy = (w.y2 ?? w.y) - w.y
+  const L2 = dx * dx + dy * dy || 1
+  const r0 = w.r0 ?? 0
+  for (let j = 0; j < H; j++)
+    for (let i = 0; i < W; i++) {
+      const px = x0 + i + 0.5
+      const py = y0 + j + 0.5
+      let v = -1
+      if (lane) {
+        const t = Math.max(0, Math.min(1, ((px - w.x) * dx + (py - w.y) * dy) / L2))
+        if (Math.hypot(px - (w.x + dx * t), py - (w.y + dy * t)) < w.r) v = t
+      } else {
+        const e = Math.hypot((px - w.x) / w.r, (py - w.y) / (w.r * 0.6)) // 0 in the middle, 1 at the edge
+        if (w.kind === 'ring') {
+          if (e < 1 && e * w.r >= r0) v = (e * w.r - r0) / (w.r - r0 || 1)
+        } else if (e < 1) v = e
+      }
+      k[j * W + i] = v
+    }
+  const inside = (i: number, j: number) => i >= 0 && j >= 0 && i < W && j < H && k[j * W + i] >= 0
+  const edge = new Uint8Array(W * H)
+  for (let j = 0; j < H; j++)
+    for (let i = 0; i < W; i++) if (inside(i, j) && (!inside(i - 1, j) || !inside(i + 1, j) || !inside(i, j - 1) || !inside(i, j + 1))) edge[j * W + i] = 1
+  const isEdge = (i: number, j: number) => i >= 0 && j >= 0 && i < W && j < H && edge[j * W + i] === 1
+  for (let j = 0; j < H; j++)
+    for (let i = 0; i < W; i++) if (inside(i, j) && !edge[j * W + i] && (isEdge(i - 1, j) || isEdge(i + 1, j) || isEdge(i, j - 1) || isEdge(i, j + 1))) edge[j * W + i] = 2
+  const cv = document.createElement('canvas')
+  cv.width = W
+  cv.height = H
+  const g = cv.getContext('2d')!
+  const img = g.createImageData(W, H)
+  const s: WarnShape = { x0, y0, w: W, h: H, k, edge, cv, g, img, px: new Uint32Array(img.data.buffer), step: -1, used: time }
+  warnShapes.set(key, s)
+  return s
+}
+function drawWarnings(cx: number, cy: number) {
+  for (const w of warnings) {
+    const s = warnShape(w)
+    const step = Math.round(Math.min(1, w.t / w.at) * 48)
+    if (step !== s.step) {
+      s.step = step
+      const ink = w.kind === 'safe' ? WARN_INK.safe : WARN_INK.red
+      const prog = step / 48
+      for (let i = 0; i < s.k.length; i++) {
+        const v = s.k[i]
+        s.px[i] = v < 0 ? 0 : s.edge[i] === 1 ? ink.edge : s.edge[i] === 2 ? ink.line : v <= prog ? ink.fill : ink.body
+      }
+      s.g.putImageData(s.img, 0, 0)
+    }
+    fg.drawImage(s.cv, s.x0 - cx, s.y0 - cy)
+  }
+  for (const [key, s] of warnShapes) if (time - s.used > 1) warnShapes.delete(key)
+}
+/** Your side's lanes: a streak of the move's colour, narrowing as it fades. */
+function drawBeams(cx: number, cy: number) {
+  for (const b of beams) {
+    const k = b.t / BEAM_LIFE
+    if (k >= 1) continue
+    const len = Math.hypot(b.x2 - b.x, b.y2 - b.y) || 1
+    const ux = (b.x2 - b.x) / len
+    const uy = (b.y2 - b.y) / len
+    const wide = Math.max(1, Math.round(b.w * 1.4 * (1 - k)))
+    fg.globalAlpha = 0.55 * (1 - k)
+    fg.fillStyle = b.col
+    for (let s = 0; s <= len; s += 2) fg.fillRect(Math.round(b.x + ux * s - cx - wide / 2), Math.round(b.y + uy * s - cy - 6 - wide / 2), wide, wide)
+    fg.globalAlpha = 0.9 * (1 - k)
+    fg.fillStyle = '#ffffff'
+    for (let s = 0; s <= len; s += 1) fg.fillRect(Math.round(b.x + ux * s - cx), Math.round(b.y + uy * s - cy - 6), 1, 1)
+    fg.globalAlpha = 1
+  }
+}
 /** Everything drawn over the light: warnings, bursts, HP bars, numbers. */
 function afterLight(cx: number, cy: number) {
   // drawn after the light, so they always read: warnings, bursts, HP bars, numbers
-  for (const w of warnings) {
-    const k = w.t / w.at
-    fg.globalAlpha = 0.25 + 0.35 * Math.abs(Math.sin(k * Math.PI * 3))
-    fg.fillStyle = w.col
-    fg.strokeStyle = w.col
-    fg.lineWidth = 1
-    if (w.kind === 'circle') {
-      fg.beginPath()
-      fg.ellipse(w.x - cx, w.y - cy - 2, w.r, w.r * 0.6, 0, 0, Math.PI * 2)
-      fg.fill()
-      fg.globalAlpha = 0.9
-      fg.beginPath()
-      fg.ellipse(w.x - cx, w.y - cy - 2, w.r * k, w.r * k * 0.6, 0, 0, Math.PI * 2)
-      fg.stroke()
-    } else if (w.kind === 'ring') {
-      // the band between the inner and outer ellipses is hit; inside and outside are safe
-      const r0 = w.r0 ?? 0
-      fg.beginPath()
-      fg.ellipse(w.x - cx, w.y - cy - 2, w.r, w.r * 0.6, 0, 0, Math.PI * 2)
-      fg.ellipse(w.x - cx, w.y - cy - 2, r0, r0 * 0.6, 0, 0, Math.PI * 2)
-      fg.fill('evenodd')
-      fg.globalAlpha = 0.9
-      fg.beginPath()
-      fg.ellipse(w.x - cx, w.y - cy - 2, r0 + (w.r - r0) * k, (r0 + (w.r - r0) * k) * 0.6, 0, 0, Math.PI * 2)
-      fg.stroke()
-    } else if (w.kind === 'safe') {
-      // the one safe place: a steady ring that fills as the song ends
-      fg.globalAlpha = 0.18 + 0.3 * k
-      fg.beginPath()
-      fg.ellipse(w.x - cx, w.y - cy - 2, w.r, w.r * 0.6, 0, 0, Math.PI * 2)
-      fg.fill()
-      fg.globalAlpha = 0.95
-      fg.lineWidth = 2
-      fg.stroke()
-    } else {
-      fg.lineWidth = w.r * 2
-      fg.lineCap = 'round'
-      fg.beginPath()
-      fg.moveTo(w.x - cx, w.y - cy)
-      fg.lineTo(w.x2! - cx, w.y2! - cy)
-      fg.stroke()
-      fg.lineCap = 'butt'
-    }
-    fg.globalAlpha = 1
-    fg.lineWidth = 1
-  }
+  drawWarnings(cx, cy)
+  drawBeams(cx, cy)
   for (const r of rings) {
     const k = r.t / 0.5
     if (k >= 1) continue
@@ -3039,6 +3715,8 @@ function showHints() {
 /** The hints for a floor you just arrived on. */
 function floorHints() {
   if (foes.some((f) => f.mini && !f.dead)) hint('mini', 'A strong Pokémon guards the stairs. Beat it to go down.')
+  if (map.sealed) hint('switch', 'The stairs on this floor are sealed. Step on its switch to open them.')
+  if (sunny()) hint('sun', 'In the sun, fire moves hit harder and water moves hit softer. That goes for both sides.')
   if (map === hand && !isExplore()) hint('boss', `${bossName()} is ahead. Watch for its warnings and save your berries for the fight.`)
 }
 const hpClass = (p: number) => (p > 0.5 ? '' : p > 0.2 ? 'mid' : 'low')
@@ -3053,13 +3731,10 @@ function renderHud() {
   if (!me || !run) return
   const boss = foes.find((f) => f.boss || (f.mini && f.awake && !f.dead))
   const it = run.items
-  // move 1 is named for the type it would really use on the nearest awake enemy
-  const near = nearest(me, foes.filter((f) => f.awake), 120)
-  const t1 = near ? bestType(me, near) : (me.types[0] ?? 'normal')
-  const key = party.map((p) => `${Math.round(p.hp)}:${p.dead}`).join() + `|${lead}|${boss?.hp}:${boss?.awake}|${Math.ceil(me.cdA * 4)}:${Math.ceil(me.cdB * 4)}|${it.oran}${it.sitrus}${it.seed}${it.elixir}|${run.floor}|${t1}|${party.length}|${hasKey}`
+  syncMoves(me)
+  const key = party.map((p) => `${Math.round(p.hp)}:${p.dead}`).join() + `|${lead}|${boss?.hp}:${boss?.awake}|${it.oran}${it.sitrus}${it.seed}${it.elixir}|${run.floor}|${party.length}|${hasKey}`
   if (key === hudKey) return
   hudKey = key
-  const t = me.types[0] ?? 'normal'
   // the party, then a small Tab key when there is someone to switch to (2026-11-18, Paul)
   hud.querySelector('.dg-party')!.innerHTML =
     party
@@ -3068,17 +3743,44 @@ function renderHud() {
   const bossEl = hud.querySelector<HTMLElement>('.dg-boss')!
   bossEl.hidden = !boss || !boss.awake || boss.dead
   if (boss) bossEl.innerHTML = `<p>${boss.name} <span style="color:#707070">Lv${boss.level}</span></p><span class="hp"><i class="${hpClass(boss.hp / boss.maxHp)}" style="width:${(boss.hp / boss.maxHp) * 100}%"></i></span>`
-  // three moves for the Pokémon you steer: a normal attack and its two specials, each a button
-  // you can click; a special cooling down fills back up from the left (2026-11-18, Paul)
-  const move = (k: string, name: string, type: string, cd: number, max: number) =>
-    `<button class="dg-move-b${cd > 0 ? ' cooling' : ''}" data-move="${k}" style="--type:${COL[type] ?? '#a8a878'}"><b>${k}</b><span>${name}</span>${cd > 0 ? `<i style="width:${Math.round((1 - cd / max) * 100)}%"></i>` : ''}</button>`
-  hud.querySelector('.dg-moves')!.innerHTML =
-    move('1', 'Attack', 'normal', 0, 1) + move('2', STRONG[t1] ?? 'Body Slam', t1, me.cdA, SPECIAL_A_CD) + move('3', BURST[t] ?? 'Hyper Voice', t, me.cdB, SPECIAL_B_CD)
   const mod = map.modifier ? `<p class="dg-dim">${{ fog: 'Fog', flooded: 'Flooded', restless: 'Restless', echo: 'Echo', rich: 'Rich' }[map.modifier]}</p>` : ''
   hud.querySelector('.dg-floor')!.innerHTML = `<p>${isExplore() ? (map === hand ? 'The heart' : `Clearing ${run.floor}`) : map === hand ? 'Boss floor' : `B${run.floor}`}</p>${mod}`
   // the cage's key, while the room holds it (it never leaves this floor)
   const keyRow = hasKey ? `<p class="dg-key">${KEY_ICON}Cage key</p>` : ''
   hud.querySelector('.dg-items')!.innerHTML = `<p><b>Q</b> Berries ${it.oran}${it.sitrus ? ` +${it.sitrus}` : ''}</p><p><b>E</b> Elixirs ${it.elixir}</p><p class="dg-dim">Seeds ${it.seed}</p>${keyRow}`
+}
+/**
+ * The move strip (v3): the four moves of the Pokémon you steer, each a button you can click as
+ * well as press. A button carries its type's colour, the move's name and its reach word, and
+ * fills back up from the left while it cools down. Against the nearest awake enemy, a
+ * super-effective move gets a gold mark and a weak one a grey mark. The buttons are built once per lead
+ * and then only restyled, so a click never lands on a button that was just replaced.
+ */
+let movesSig = ''
+function syncMoves(me: Actor) {
+  const box = hud.querySelector<HTMLElement>('.dg-moves')
+  if (!box) return
+  const sig = `${me.id}:${me.moves.map((m) => m.id).join()}`
+  if (sig !== movesSig || !box.childElementCount) {
+    movesSig = sig
+    box.innerHTML = me.moves
+      .map((m, i) => `<button class="dg-move-b" data-move="${i + 1}" style="--type:${COL[m.type] ?? '#a8a878'}"><b>${i + 1}</b><span class="nm">${m.name}</span><span class="rc">${reachWord(m)}</span><i></i></button>`)
+      .join('')
+  }
+  const near = nearest(me, foes.filter((f) => f.awake && !f.dead), 130)
+  box.querySelectorAll<HTMLElement>('.dg-move-b').forEach((b, i) => {
+    const m = me.moves[i]
+    if (!m) return
+    const cd = me.mcd[i] ?? 0
+    const eff = near && m.shape !== 'support' ? effectiveness(m.type, near.types) : 1
+    b.classList.toggle('cooling', cd > 0)
+    b.classList.toggle('up', eff > 1)
+    b.classList.toggle('down', eff < 1)
+    b.classList.toggle('far', i === missSlot && time - missAt < 0.35)
+    const fill = cd > 0 ? `${Math.round((1 - cd / m.cd) * 100)}%` : '0%'
+    const bar = b.querySelector('i')!
+    if (bar.style.width !== fill) bar.style.width = fill
+  })
 }
 // ---------- the minimap ----------
 /**
@@ -3115,10 +3817,12 @@ let fogDrawn = ''
 let miniHinted = false
 /** FireRed HUD tones; every mark is ringed in the darkest tone of its own colour. */
 const MINI = {
-  floor: '#8cbce8',
-  edge: '#2c4c70',
-  water: '#4a78b8',
-  lava: '#d0683a',
+  floor: '#a8d4f8',
+  edge: '#1c3a60',
+  water: '#4a8ad0',
+  lava: '#e47040',
+  grid: 'rgba(150,196,240,0.16)', // the map still to fill: a faint grid every 8 px
+  rim: 'rgba(212,236,255,0.5)', // the lit top and left edge of the ground you have seen
   lead: ['#f8d060', '#a06820'],
   mine: ['#f8f8f8', '#2c4c70'],
   friend: ['#a8e8a0', '#2c6830'],
@@ -3128,6 +3832,9 @@ const MINI = {
   crate: ['#dcc088', '#5a4020'],
   key: ['#c0cce0', '#262c38'],
   stairs: ['#f8f8f8', '#0e1628'],
+  switchOff: ['#78b8f8', '#1c3a60'],
+  switchOn: ['#80e890', '#1e5a2a'],
+  shop: ['#68c26a', '#2e1440'],
 } as const
 const seeThrough = (t: number) => walkableTile(t) || t === T.Water
 /** How far your Pokémon see, in tiles: further in daylight, less in fog. */
@@ -3208,12 +3915,21 @@ function reveal() {
     }
   }
 }
-/** The seen ground: a pale fill, water and lava in their colours, and a dark line where it meets rock. */
+/**
+ * The seen ground: a pale fill, water and lava in their colours, and a dark line where it meets
+ * rock. What is still unseen shows a faint grid, so the map reads as a frame waiting to be filled
+ * rather than an empty box (2026-12-01, Paul: on Snorlax's floor it was "an empty dark box").
+ */
 function drawTerrain(P: number) {
   const { x0, y0, w, h } = fogBox
   terrain.width = w * P
   terrain.height = h * P
   tg.clearRect(0, 0, terrain.width, terrain.height)
+  // the grid keeps to the floor's own tiles, so it never shifts under what is drawn on it
+  tg.fillStyle = MINI.grid
+  const step = 8
+  for (let X = (step - ((x0 * P) % step)) % step; X < terrain.width; X += step) tg.fillRect(X, 0, 1, terrain.height)
+  for (let Y = (step - ((y0 * P) % step)) % step; Y < terrain.height; Y += step) tg.fillRect(0, Y, terrain.width, 1)
   const lava = map.theme === 'volcano'
   for (let y = y0; y < y0 + h; y++)
     for (let x = x0; x < x0 + w; x++) {
@@ -3223,6 +3939,11 @@ function drawTerrain(P: number) {
       if (!seeThrough(t)) continue
       tg.fillStyle = t === T.Water ? (lava ? MINI.lava : MINI.water) : MINI.floor
       tg.fillRect((x - x0) * P, (y - y0) * P, P, P)
+      // on the big map, a lit line where the ground meets rock above it, so rooms read as hollows
+      if (P >= 4 && !seeThrough(baked.at(x, y - 1))) {
+        tg.fillStyle = MINI.rim
+        tg.fillRect((x - x0) * P, (y - y0) * P, P, 1)
+      }
     }
   tg.fillStyle = MINI.edge
   for (let y = y0; y < y0 + h; y++)
@@ -3300,6 +4021,9 @@ function minimap() {
     if (th.kind === 'pot') mark(th.x, th.y - 4, 2, 2, MINI.pot)
     else mark(th.x, th.y - 4, th.big ? 4 : 3, th.big ? 3 : 2, th.holdsKey ? MINI.key : th.free ? MINI.crate : MINI.chest)
   }
+  // v3: the floor switch (blue, green once pressed) and Kecleon's stall
+  if (floorSwitch && known(floorSwitch.x, floorSwitch.y)) mark(floorSwitch.x, floorSwitch.y, 2, 2, floorSwitch.on ? MINI.switchOn : MINI.switchOff)
+  if (shop && known(shop.x, shop.y - 8)) mark(shop.x, shop.y - 8, 4, 3, MINI.shop)
   // the cage: grey bars round a pink captive, until it has gone home
   if (prison && prison.state !== 2 && known(prison.x, prison.y - 4)) {
     const { mx, my } = mark(prison.x, prison.y - 4, 3, 3, ['#c0cce0', '#262c38'])
@@ -3349,7 +4073,7 @@ function end(win: boolean) {
   state = win ? 'won' : 'lost'
   sfx(win ? 'success' : 'fail')
   if (mode === 'host' && guests.size) net?.sendEvent({ kind: 'end', win })
-  const found = run.found.length ? `<p class="dg-dim">Found: ${run.found.join(' ')}</p>` : ''
+  const found = foundHtml()
   // the deep floors (L10): the boss is already beaten, so the special catch still waits, win or lose
   if (run.floor > FLOORS) {
     const deep = deepDone ? undefined : run.deep
@@ -3360,16 +4084,16 @@ function end(win: boolean) {
     const text = win ? `<p>You climbed back out of the deep floors of ${hand.name}.</p>` : `<p>Your party was carried out of the deep floors of ${hand.name}.</p>`
     return message(text + found, [deep ? { label: 'Continue', gold: true, run: () => deepCatch(deep) } : { label: 'Back to the island', gold: true, run: home }])
   }
-  const pool = win && !test ? DEEP[run.dungeon] : undefined
-  // the special Pokémon waits in the saved run until its one throw (closing the tab doesn't lose it)
-  const deep = pool?.length && !deepDone ? run.deep ?? pool[Math.floor(Math.random() * pool.length)] : undefined
+  // the special Pokémon is rescued from its cage during the run now (2026-12-01), so no throw after
+  // the boss; an older saved run whose Pokémon was already waiting still gets its throw
+  const deep = win && !test && !deepDone ? run.deep : undefined
   run.deep = deep
   if (deep && mode === 'solo') {
     run.over = true
     saveRun()
   } else clearRun()
   if (!win) {
-    message(`<p>Your party was carried out of ${hand.name}.</p>${found}<p class="dg-dim">Levels come from focus. Study, then try again.</p>`, [
+    message(`<p>Your party was carried out of ${hand.name}.</p>${found}<p class="dg-dim">Your Pokémon keep the EXP they earned.</p>`, [
       { label: 'Try again', gold: true, run: () => location.reload() },
       { label: 'Back to the island', run: home },
     ])
@@ -3472,9 +4196,20 @@ addEventListener('keydown', (e) => {
       me.dashCd = 1.2
       guestActs.push('dash')
     }
-    if (['1', '2', '3', 'q', 'e', 'f'].includes(k)) guestActs.push(k)
+    // a held move key repeats from guestUpdate, so only a fresh press is sent here
+    // F at Kecleon's shop or beside a talker is answered here; anything else goes to the host
+    const gme = actors.get(guestLeadId)
+    if (k === 'f' && !e.repeat && gme && useHere(gme)) return
+    if (['1', '2', '3', '4', 'q', 'e', 'f'].includes(k) && !e.repeat) guestActs.push(k)
+    // a jab with nobody in reach: its button flashes here at once (the host shows the note)
+    const jab = me.moves[Number(k) - 1]
+    if (jab?.shape === 'jab' && !e.repeat && !inReach(me, REACH[jab.reach], 2)) {
+      missAt = time
+      missSlot = Number(k) - 1
+    }
     return
   }
+  if (/^[1-4]$/.test(k) && e.repeat) return // update() keeps a held key going
   act(me, k === ' ' ? 'dash' : k)
 })
 /** A button press for one lead: dash, the two moves, a berry, an Elixir. */
@@ -3486,32 +4221,20 @@ function act(me: Actor, k: string) {
   }
   if (k === 'q') useBerry()
   if (k === 'e') useElixir()
-  if (k === 'f') pray(me)
-  // 1 a normal attack, 2 the strong typed move, 3 the burst
-  if (k === '1' && me.cd <= 0) {
-    const t = nearest(me, foes.filter((f) => !f.dead), range(me) + 6)
-    if (t) {
-      me.cd = NORMAL_CD
-      attack(me, t)
+  if (k === 'f' && !useHere(me)) pray(me)
+  // a guest bought something at Kecleon's shop with its own shells: the run's items are here
+  if (k.startsWith('buy:')) {
+    const id = k.slice(4) as keyof Items
+    if (Object.prototype.hasOwnProperty.call(run.items, id)) {
+      run.items[id]++
+      hudKey = ''
+      saveRun()
     }
   }
-  if (k === '2' && me.cdA <= 0 && me.gcd <= 0) {
-    const t = nearest(me, foes.filter((f) => !f.dead), reach1(me))
-    if (t) strong(me, t)
-  }
-  if (k === '3' && me.cdB <= 0 && me.gcd <= 0) spendBurst(me)
-}
-function spendBurst(a: Actor) {
-  a.cdB = SPECIAL_B_CD
-  a.gcd = 0.5
-  burst(a, 1.5, 44, BURST[a.types[0]] ?? 'Hyper Voice')
-}
-/** Move 1's reach: a shot for ranged types, a blow for melee ones. */
-const reach1 = (a: Actor) => (ranged(a) ? 90 : 30)
-function strong(a: Actor, t: Actor) {
-  a.cdA = SPECIAL_A_CD
-  a.gcd = 0.5
-  attack(a, t, 2.2, STRONG[bestType(a, t)], 1)
+  // keys 1 to 4: its four moves ('h1' to 'h4' from a guest holding the key: quiet when nothing is in reach)
+  const held = k[0] === 'h'
+  const i = Number(held ? k.slice(1) : k) - 1
+  if (i >= 0 && i < 4 && /^h?[1-4]$/.test(k)) useMove(me, i, null, held)
 }
 /** The first other living Pokémon of the same player as `me` (its own on the host, a guest's for a guest). */
 function second(me: Actor): Actor | undefined {
@@ -3560,7 +4283,155 @@ function switchGuestLead() {
 // ---------- boot ----------
 /** Your three strongest residents on this island go in (strongest leads). */
 function pickParty() {
-  return [...game.party].sort((a, b) => b.level - a.level).slice(0, 3)
+  // the team you chose at the door (Paul, 2026-12-01: "be able to choose the Pokémon you bring"),
+  // topped up with the strongest; the first leads
+  const chosen = chosenTeam().map((id) => game.party.find((m) => m.id === id)).filter((m): m is (typeof game.party)[number] => !!m)
+  const rest = [...game.party].filter((m) => !chosen.includes(m)).sort((a, b) => b.level - a.level)
+  return [...chosen, ...rest].slice(0, 3)
+}
+const TEAM_KEY = 'island-dungeon-team'
+function chosenTeam(): string[] {
+  try {
+    const t = JSON.parse(localStorage.getItem(TEAM_KEY) ?? '[]')
+    return Array.isArray(t) ? t.filter((x) => typeof x === 'string') : []
+  } catch {
+    return []
+  }
+}
+/**
+ * Choose who goes in: this island's residents as faces, tapped in order (the first leads), up to
+ * three alone or two with friends. The page reloads with them (a hosted room comes back by itself).
+ */
+function teamPicker(max: number, back: () => void) {
+  let pick = pickParty()
+    .slice(0, max)
+    .map((m) => m.id)
+  const draw = () => {
+    hud.querySelectorAll('.dg-msg').forEach((m) => m.remove())
+    const faces = game.party
+      .map((m) => {
+        const n = pick.indexOf(m.id)
+        return `<button class="dg-face${n >= 0 ? ' on' : ''}" data-tm="${m.id}" aria-pressed="${n >= 0}"><img src="${portrait(m.dex)}" alt="" /><span>Lv${m.level}</span>${n >= 0 ? `<i>${n + 1}</i>` : ''}</button>`
+      })
+      .join('')
+    message(`<p>Who goes in?</p><p class="dg-dim">Tap up to ${max === 3 ? 'three' : 'two'}. The first one leads.</p><div class="dg-faces">${faces}</div>`, [
+      { label: 'Done', gold: true, run: () => {
+        try {
+          localStorage.setItem(TEAM_KEY, JSON.stringify(pick))
+        } catch {}
+        location.reload()
+      } },
+      { label: 'Back', run: back },
+    ])
+    hud.querySelectorAll<HTMLElement>('[data-tm]').forEach((b) => {
+      b.onclick = (e) => {
+        e.stopPropagation()
+        const id = b.dataset.tm!
+        pick = pick.includes(id) ? pick.filter((x) => x !== id) : pick.length < max ? [...pick, id] : pick
+        if (!pick.length) pick = [id]
+        draw()
+      }
+    })
+  }
+  draw()
+}
+/** The team row at the door: faces in order, and Change. Then the Moves row (v3). */
+const teamRow = (team: { dex: number; level: number }[]) =>
+  `<div class="dg-kv dg-team"><span>Team</span><b>${team.map((m) => `<img src="${portrait(m.dex)}" alt="" title="Lv${m.level}" />`).join('')}<button class="dg-btn" data-team="1">Change</button></b></div>` +
+  `<div class="dg-kv dg-team"><span>Moves</span><b><button class="dg-btn" data-moves="1">Choose</button></b></div>`
+const TYPE_NAME = (t: string) => t.toUpperCase()
+/** Type badges in the games' own type colours, each edged and shadowed in its darkest tone. */
+const TYPE_BADGE: Record<string, [string, string]> = {
+  normal: ['#a8a878', '#5e5e40'], fire: ['#f08030', '#8a4418'], water: ['#6890f0', '#2e4a8c'], grass: ['#78c850', '#3e7228'], electric: ['#e0b820', '#7a6410'],
+  ice: ['#70c0c0', '#336a6a'], fighting: ['#c03028', '#6a1814'], poison: ['#a040a0', '#5a205a'], ground: ['#c8a850', '#6e5a26'], flying: ['#a890f0', '#54489a'],
+  psychic: ['#f85888', '#922e4c'], bug: ['#a8b820', '#5a6410'], rock: ['#b8a038', '#665818'], ghost: ['#705898', '#3a2c54'], dragon: ['#7038f8', '#38189a'],
+  dark: ['#705848', '#382c22'], steel: ['#a0a0c0', '#545470'], fairy: ['#e080a8', '#8a3c60'],
+}
+const typeStyle = (t: string) => `--tb:${TYPE_BADGE[t]?.[0] ?? '#a8a878'};--te:${TYPE_BADGE[t]?.[1] ?? '#5e5e40'}`
+/**
+ * The Moves screen at the door (Dungeon v3, 2026-12-01): each team member can learn six moves
+ * (src/moves.ts `learnable`: its own three on the left, two coverage moves and a support move on
+ * the right) and uses four of them, numbered by their key. Tapping a numbered one drops it, and
+ * tapping another puts it in the free number. Each shows its type, its reach and one plain line.
+ * The choice is saved to the island save (`Mon.moves`) at once, and the Pokémon here use it
+ * straight away; one left with fewer than four is topped up with its usual ones. The dungeon's
+ * own types show at the bottom, to help pick moves they are weak to.
+ */
+function movesPicker(max: number, back: () => void) {
+  const team = pickParty().slice(0, max)
+  let who = 0
+  let note = ''
+  const slotsFor = (m: (typeof team)[number]) => {
+    const types = game.species(m.dex)?.types ?? ['normal']
+    return movesFor(types, m.level, m.moves).map((x) => x.id as string | null)
+  }
+  const slots = team.map(slotsFor)
+  // the types of the Pokémon down here (the host's or solo map; a guest waiting has none yet)
+  const here = hand ? [...new Set(hand.entities.filter((e) => (e.kind === 'enemy' || e.kind === 'boss') && e.dex).flatMap((e) => game.species(e.dex!)?.types ?? []))] : []
+  const save = () => {
+    const m = team[who]
+    const ids = slots[who].filter((x): x is string => !!x)
+    const sv = latest()
+    const mon = sv.mons.find((x) => x.id === m.id)
+    if (!mon) return
+    mon.moves = ids
+    m.moves = ids
+    game.persist()
+    // the Pokémon already standing here learn them now
+    for (const a of party)
+      if (a.monId === m.id) {
+        a.moves = movesFor(a.types, a.level, ids)
+        a.mcd = a.moves.map(() => 0)
+      }
+  }
+  const draw = () => {
+    hud.querySelectorAll('.dg-msg').forEach((x) => x.remove())
+    const m = team[who]
+    const types = game.species(m.dex)?.types ?? ['normal']
+    const all = learnable(types, m.level)
+    const mine = slots[who]
+    const faces = `<div class="dg-mv-who">${team.map((t, i) => `<button class="dg-mv-face${i === who ? ' on' : ''}" data-who="${i}" aria-pressed="${i === who}" title="${game.name(t)} Lv${t.level}"><img src="${portrait(t.dex)}" alt="" /></button>`).join('')}</div>`
+    // six in two columns: its own three on the left, its coverage and support on the right
+    const list = all
+      .map((mv) => {
+        const n = mine.indexOf(mv.id)
+        return `<button class="dg-mv${n >= 0 ? ' on' : ''}" data-mv="${mv.id}" aria-pressed="${n >= 0}"><span class="ty" style="${typeStyle(mv.type)}">${TYPE_NAME(mv.type)}</span><span class="nm">${mv.name}</span><span class="ln"><b>${reachWord(mv)}</b> ${moveLine(mv)}</span>${n >= 0 ? `<i>${n + 1}</i>` : ''}</button>`
+      })
+      .join('')
+    const hereRow = here.length ? `<div class="dg-mv-here"><span>Pokémon here</span>${here.map((t) => `<span class="dg-type" style="${typeStyle(t)}">${TYPE_NAME(t)}</span>`).join('')}</div>` : ''
+    const empty = mine.filter((x) => !x).length
+    message(
+      `<div class="dg-mv-top"><p>${game.name(m)} <span class="dg-dim">Lv${m.level}</span></p>${team.length > 1 ? faces : ''}</div><p class="dg-dim">${note || (empty ? `Tap ${empty === 1 ? 'a move' : `${empty} moves`} to use in its place.` : 'It uses the numbered four. Tap one to drop it.')}</p><div class="dg-mvs">${list}</div>${hereRow}`,
+      [{ label: 'Done', gold: true, run: back }],
+    )
+    note = ''
+    const panel = [...hud.querySelectorAll<HTMLElement>('.dg-msg')].pop()
+    panel?.classList.add('dg-moves-screen')
+    panel?.querySelectorAll<HTMLElement>('[data-who]').forEach((b) => {
+      b.onclick = (e) => {
+        e.stopPropagation()
+        who = Number(b.dataset.who)
+        draw()
+      }
+    })
+    panel?.querySelectorAll<HTMLElement>('[data-mv]').forEach((b) => {
+      b.onclick = (e) => {
+        e.stopPropagation()
+        const id = b.dataset.mv!
+        const s = slots[who]
+        const at = s.indexOf(id)
+        if (at >= 0) s[at] = null
+        else {
+          const free = s.indexOf(null)
+          if (free < 0) note = 'It knows four already. Drop one first.'
+          else s[free] = id
+        }
+        save()
+        draw()
+      }
+    })
+  }
+  draw()
 }
 /** main.ts reads this: while it is fresh, the island tab keeps its music off. */
 const DUNGEON_MUSIC_KEY = 'island-dungeon-music'
@@ -3576,6 +4447,7 @@ async function boot() {
   const [mf, roster] = await Promise.all([loadManifest(), fetch(`${BASE}data/roster.json?v=${__BUILD__}`).then((r) => r.json())])
   manifest = mf
   game = new Game((roster as { species: Roster }).species)
+  sunUntil = game.save.castformSun ?? 0
   // the island's Sounds and Music settings; down here the music is FSM Team's "Above the Clouds"
   // (2026-11-19, Paul). It plays while this tab is in view, and the island tab goes quiet meanwhile.
   initAudio({ sounds: () => game.save.settings.sound !== false, music: () => game.save.settings.music !== false, volume: () => (game.save.settings.muted ? 0 : game.save.settings.volume ?? 1) })
@@ -3607,7 +4479,7 @@ async function boot() {
   // the boss floor's Pokémon load now; the floors' (the same species) come with them
   const need = new Set<number>([...team.map((m) => m.dex), ...hand.entities.filter((e) => e.dex).map((e) => e.dex!)])
   await Promise.all([...need].map(async (d) => species.set(d, await loadSpecies(manifest, String(d).padStart(4, '0')))))
-  party = team.map((m) => makeActor('you', m.dex, m.level, species.get(m.dex)!, game.species(m.dex)?.types ?? ['normal'], game.name(m), 0, 0))
+  party = team.map((m) => makeActor('you', m.dex, m.level, species.get(m.dex)!, game.species(m.dex)?.types ?? ['normal'], game.name(m), 0, 0, false, false, m.moves))
   team.forEach((m, i) => (party[i].monId = m.id))
   hud.innerHTML = `<div class="dg-party"></div><div class="dg-panel dg-boss" hidden></div><div class="dg-moves"></div><div class="dg-panel dg-toast"></div>
     <div class="dg-floor" hidden></div><div class="dg-panel dg-items"></div>`
@@ -3640,12 +4512,13 @@ async function boot() {
     saveRun()
     state = 'play'
     titleCard(run.floor)
-    hint('moves2', 'Press 1 to attack, and hold it to keep going. 2 and 3 are special moves. You can click them too.')
+    hint('moves4', 'Keys 1 to 4 use your four moves. Each one needs a moment before it works again.')
+    hint('weak', 'A gold mark on a move means the nearest foe is weak to it.')
     hint('items', 'Press Q to eat a berry when someone is hurt.')
     floorHints()
     // co-op: tell each guest the seed and which Pokémon are theirs (their lead first)
     if (mode === 'host')
-      for (const [peer, g] of guests) net?.sendStart({ dungeon: id, gate, seed: run.seed, floor: run.floor, mine: g.actors.filter((a) => party.includes(a)).map((a) => a.id), prison: run.prison }, peer)
+      for (const [peer, g] of guests) net?.sendStart(startMsg(id, g), peer)
   }
   // a cleared run whose special Pokémon is still waiting for its throw (a run on the deep floors
   // continues first; older saves from the boss floor have no `over`)
@@ -3673,10 +4546,10 @@ async function boot() {
       `<span class="dg-seg"><button class="dg-btn${on ? ' on' : ''}" data-${attr}="1">Yes</button><button class="dg-btn${on ? '' : ' on'}" data-${attr}="0">No</button></span>`
     const row = (label: string, value: string) => `<div class="dg-kv"><span>${label}</span><b>${value}</b></div>`
     const firstVisit = !latest().tips?.includes('tab:dungeon')
-    const intro = `<p>${hand.name}</p><div class="dg-kvs">${row(isExplore() ? 'Clearings' : 'Floors', test ? '1, a test' : isExplore() ? '3, then the heart of it' : `3, then ${boss ? `${game.name(boss.dex!)} Lv${boss.level}` : 'the deepest'}`)}${row('Levels', `${Math.min(...lv) - 6} to ${Math.max(...lv)}`)}${berries ? row(`Bring ${berries} Oran Berr${berries === 1 ? 'y' : 'ies'}`, yesNo('bring', bring)) : ''}</div>${
+    const intro = `<p>${hand.name}</p><div class="dg-kvs">${row(isExplore() ? 'Clearings' : 'Floors', test ? '1, a test' : isExplore() ? '3, then the heart of it' : `3, then ${boss ? `${game.name(boss.dex!)} Lv${boss.level}` : 'the deepest'}`)}${row('Levels', `${Math.min(...lv) - 6} to ${Math.max(...lv)}`)}${sunny() ? row('Weather', `Sunny for ${Math.max(1, Math.round((sunUntil - Date.now()) / 60000))} min`) : ''}${teamRow(mode === 'host' && guests.size ? team.slice(0, 2) : team)}${berries ? row(`Bring ${berries} Oran Berr${berries === 1 ? 'y' : 'ies'}`, yesNo('bring', bring)) : ''}</div>${
       // the first visit explains the run (2026-11-18, Paul: every window should be explained)
       firstVisit && !test
-        ? '<p class="dg-dim">Your three strongest Pokémon go in. Pots heal you on the way. Chests hold things to take home. The stairs heal everyone and save your place.</p>'
+        ? '<p class="dg-dim">Your team goes in. Pots heal you on the way. Chests hold things to take home. The stairs heal everyone and save your place.</p>'
         : ''
     }`
     const enter = () => {
@@ -3709,6 +4582,18 @@ async function boot() {
     const enterButtons = [{ label: 'Enter', gold: true, run: enter }]
     // the switches flip in place; they never close the panel
     const wire = () => {
+      hud.querySelectorAll<HTMLElement>('[data-team]').forEach((b) => {
+        b.onclick = (e) => {
+          e.stopPropagation()
+          teamPicker(mode === 'host' && guests.size ? 2 : 3, () => entrance(kept))
+        }
+      })
+      hud.querySelectorAll<HTMLElement>('[data-moves]').forEach((b) => {
+        b.onclick = (e) => {
+          e.stopPropagation()
+          movesPicker(mode === 'host' && guests.size ? 2 : 3, () => entrance(kept))
+        }
+      })
       for (const [attr, set] of [['bring', (v: boolean) => (bring = v)]] as const)
         hud.querySelectorAll<HTMLButtonElement>(`[data-${attr}]`).forEach((b) => {
           b.onclick = (e) => {
@@ -3792,6 +4677,11 @@ function friendMenu(id: string) {
     { label: 'Back', run: back },
   ])
 }
+/** Host: what a guest needs to start (or rejoin) the run, with its Pokémon's ids and their four moves. */
+function startMsg(id: string, g: Guest): Start {
+  const its = g.actors.filter((a) => party.includes(a))
+  return { dungeon: id, gate, seed: run.seed, floor: run.floor, mine: its.map((a) => a.id), prison: run.prison, moves: its.map((a) => a.moves.map((m) => m.id)) }
+}
 /**
  * The host waits in its room. Up to three friends join, and everyone brings two Pokémon
  * (you bring three alone). Enemies are tougher for each Pokémon past three.
@@ -3861,26 +4751,61 @@ function hostLobby(id: string, intro: string, enterButtons: { label: string; gol
     }
     if (!guests.size) show()
   })()
+  const startFor = (peer: string, g: Guest) =>
+    net?.sendStart(startMsg(id, g), peer)
   net.onHello(async (h, peer) => {
     if (guests.has(peer)) return net?.sendEvent({ kind: 'toast', text: 'joined' }, peer) // they're in: say so (hellos repeat)
+    const running = run && (state === 'play' || state === 'paused' || state === 'busy')
+    // a friend who reloaded mid-run (Paul, 2026-12-01: "didn't let her rejoin"): the same browser takes
+    // its Pokémon back, wherever the run is
+    if (running && h.cid) {
+      const back = [...gone.entries(), ...guests.entries()].find(([p, g]) => g.cid === h.cid && p !== peer)
+      if (back) {
+        const [oldPeer, g] = back
+        gone.delete(oldPeer)
+        guests.delete(oldPeer)
+        guests.set(peer, g)
+        g.heard = performance.now()
+        for (const a of g.actors) a.owner = peer
+        net?.sendEvent({ kind: 'toast', text: 'joined' }, peer)
+        startFor(peer, g)
+        toast('Your friend is back.')
+        return
+      }
+    }
     if (gone.has(peer)) return
-    // a full room, a run already under way, or a different build: say so instead of leaving them waiting
-    const refuse = h.v !== __BUILD__ ? 'version' : starting || state !== 'intro' ? 'started' : guests.size >= MAX_GUESTS ? 'full' : ''
+    // a full room or a different build: say so instead of leaving them waiting. A run under way
+    // takes a newcomer too, beside your lead
+    const refuse = h.v !== __BUILD__ ? 'version' : guests.size >= MAX_GUESTS ? 'full' : (starting || state !== 'intro') && !running ? 'started' : ''
     if (refuse) return net?.sendEvent({ kind: 'refuse', text: refuse }, peer)
-    const g: Guest = { team: h.team.slice(0, 2), actors: [], heard: performance.now(), lead: -1, charged: !!h.charged }
+    const g: Guest = { team: h.team.slice(0, 2), actors: [], heard: performance.now(), lead: -1, charged: !!h.charged, cid: h.cid }
     guests.set(peer, g)
     await Promise.all(g.team.map(async (m) => species.set(m.dex, species.get(m.dex) ?? (await loadSpecies(manifest, String(m.dex).padStart(4, '0'))))))
-    if (!guests.has(peer) || starting) {
+    if (!guests.has(peer) || (starting && !running)) {
       guests.delete(peer) // left, or the run started while their Pokémon loaded
       return
     }
     g.actors = g.team.map((m) => {
-      const a = makeActor('you', m.dex, m.level, species.get(m.dex)!, m.types, m.name, 0, 0)
+      const a = makeActor('you', m.dex, m.level, species.get(m.dex)!, m.types, m.name, 0, 0, false, false, m.moves)
       a.owner = peer
+      a.expNow = m.exp ?? 0
       return a
     })
     g.lead = g.actors[0]?.id ?? -1
     net?.sendEvent({ kind: 'toast', text: 'joined' }, peer)
+    if (running) {
+      // mid-run: they appear beside your lead and start on this floor
+      const L = party[lead] ?? party[0]
+      g.actors.forEach((a, i) => {
+        a.x = (L?.x ?? 0) + 12 + i * 10
+        a.y = (L?.y ?? 0) + 6
+      })
+      party.push(...g.actors)
+      hudKey = ''
+      startFor(peer, g)
+      toast('A friend joined the run.')
+      return
+    }
     rebuild()
     show()
   })
@@ -3939,7 +4864,7 @@ async function bootGuest() {
   hud.prepend(mini)
   net = connectRoom(roomCode!)
   message(`<p>Room <b class="dg-room">${roomCode}</b></p><p class="dg-dim">Joining. You go in together when your friend starts.</p>`, [{ label: 'Back to the island', run: home }])
-  const hello: Hello = { name: 'friend', team: team.map((m): TeamMon => ({ dex: m.dex, level: m.level, name: game.name(m), types: game.species(m.dex)?.types ?? ['normal'] })), v: __BUILD__, charged: true }
+  const hello: Hello = { name: 'friend', team: team.map((m): TeamMon => ({ dex: m.dex, level: m.level, name: game.name(m), types: game.species(m.dex)?.types ?? ['normal'], moves: m.moves, exp: m.exp })), v: __BUILD__, charged: true, cid: coopId }
   net.sendHello(hello)
   const timer = setInterval(() => net!.sendHello(hello), 1500)
   // no word from a host in 45 seconds: a wrong code, or the host has gone
@@ -3961,6 +4886,10 @@ async function bootGuest() {
     hand = await (await fetch(`${BASE}dungeons/${st.dungeon}.json?v=${__BUILD__}`)).json()
     run = { dungeon: st.dungeon, gate: st.gate as IslandId | null, floor: st.floor, seed: st.seed, charged: true, items: { oran: 0, sitrus: 0, seed: 0, elixir: 0 }, hp: {}, found: [], prison: st.prison }
     for (const i of st.mine) mine.add(i)
+    // the four moves of each of ours, as the host runs them (our own choice, sent in our hello)
+    st.mine.forEach((id, i) => guestMoves.set(id, st.moves?.[i] ?? team[i]?.moves ?? []))
+    // which of our saved Pokémon each actor is, for the EXP the host sends
+    st.mine.forEach((id, i) => team[i] && guestMons.set(id, team[i].id))
     guestLeadId = st.mine[0]
     await Promise.all(hand.entities.filter((e) => e.dex).map(async (e) => species.set(e.dex!, species.get(e.dex!) ?? (await loadSpecies(manifest, String(e.dex).padStart(4, '0'))))))
     await guestFloor(st.floor)
@@ -3986,7 +4915,20 @@ async function bootGuest() {
         hostPeer = peer
         clearTimeout(giveUp)
         hud.querySelectorAll('.dg-msg').forEach((m) => m.remove())
-        message(`<p>Room <b class="dg-room">${roomCode}</b></p><p class="dg-dim">You're in. You go in together when your friend starts.</p>`, [{ label: 'Back to the island', run: home }])
+        message(`<p>Room <b class="dg-room">${roomCode}</b></p><p class="dg-dim">You're in. You go in together when your friend starts.</p>${teamRow(pickParty().slice(0, 2))}`, [{ label: 'Back to the island', run: home }])
+        hud.querySelectorAll<HTMLElement>('[data-team]').forEach((b) => {
+          b.onclick = (ev) => {
+            ev.stopPropagation()
+            teamPicker(2, () => location.reload())
+          }
+        })
+        // new moves reach the host with a fresh hello, so Done rejoins the room
+        hud.querySelectorAll<HTMLElement>('[data-moves]').forEach((b) => {
+          b.onclick = (ev) => {
+            ev.stopPropagation()
+            movesPicker(2, () => location.reload())
+          }
+        })
       }
       return
     }
@@ -3998,7 +4940,18 @@ async function bootGuest() {
       state = 'busy'
       view.style.transition = 'opacity .35s ease'
       view.style.opacity = '0'
-      await guestFloor(e.floor)
+      // the view always comes back (Paul, 2026-12-01: a guest's screen stayed black on Snorlax's floor)
+      try {
+        await guestFloor(e.floor)
+      } catch (err) {
+        console.error(err)
+        view.style.opacity = '1'
+        state = 'busy'
+        return message('<p>This floor could not load.</p><p class="dg-dim">Reload the page to rejoin your friend. Your Pokémon wait for you.</p>', [
+          { label: 'Reload', gold: true, run: () => location.reload() },
+          { label: 'Back to the island', run: home },
+        ])
+      }
       view.style.opacity = '1'
       state = 'play'
       titleCard(e.floor, e.floor === FLOORS + 1 ? `The deep floors, at about Lv${run.deepLevel}.` : '')
@@ -4010,6 +4963,16 @@ async function bootGuest() {
     }
     // the cage opened: the Pokémon joins this player's own island too
     if (e.kind === 'freed' && e.dex && game.species(e.dex)) welcomeFreed(e.dex, e.level ?? 10)
+    // EXP for one of ours: it goes on our own save (the host shows the level-up on its side)
+    if (e.kind === 'exp' && e.id !== undefined && e.n) {
+      const mon = latest().mons.find((m) => m.id === guestMons.get(e.id!))
+      if (mon) {
+        const was = mon.level
+        expInto(mon, e.n)
+        game.persist()
+        if (mon.level > was) sfx('confirm', 0.6)
+      }
+    }
     if (e.kind === 'end') end(!!e.win)
   })
   const hostLeft = () => {
@@ -4115,4 +5078,31 @@ void boot()
     return { mode: miniMode, count: fogCount, box: fogBox, rooms: fogRooms.length }
   },
   cycleMini,
+  // the v3 fights (2026-12-01): for an autopilot and for inspecting moves and outlines
+  canStand,
+  inWarning,
+  useMove,
+  supportWanted,
+  effectiveness,
+  movesFor,
+  REACH,
+  get time() {
+    return time
+  },
+  // v3 floor life (2026-12-01): packs, the switch, Kecleon's shop, talkers and the sun
+  loadFloor,
+  get floorSwitch() {
+    return floorSwitch
+  },
+  get shop() {
+    return shop
+  },
+  get talkers() {
+    return talkers
+  },
+  openShop,
+  talk,
+  set sunUntil(v: number) {
+    sunUntil = v
+  },
 }

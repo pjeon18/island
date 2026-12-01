@@ -20,6 +20,8 @@ export interface TeamMon {
   level: number
   name: string
   types: string[]
+  moves?: string[] // its four dungeon moves (src/moves.ts), chosen at the door (v3, 2026-12-01)
+  exp?: number // its EXP into its level, so the host can show its level-ups (2026-12-01)
 }
 /** guest -> host: here is my team */
 export interface Hello {
@@ -27,6 +29,7 @@ export interface Hello {
   team: TeamMon[]
   v: string // the build: different builds would quietly generate different floors
   charged: boolean // always true since Lantern charges were removed (2026-11-18); kept for older builds
+  cid?: string // this browser, so a guest who reloads mid-run takes their Pokémon back (2026-12-01)
 }
 /** host -> guest: the run, and which actors are yours */
 export interface Start {
@@ -36,6 +39,7 @@ export interface Start {
   floor: number
   mine: number[] // actor ids the guest controls (its lead first)
   prison?: number // the floor with the caged Pokémon, so the guest builds the same floor (2026-11-30)
+  moves?: string[][] // the four moves of each of `mine`, in the same order (v3, 2026-12-01)
 }
 /** guest -> host, about 20 times a second */
 export interface Input {
@@ -45,19 +49,21 @@ export interface Input {
   y: number
   dir: number
   moving: boolean
-  acts: string[] // '1', '2', '3', 'dash', 'q', 'e', 'f'
+  acts: string[] // '1' to '4' (a move), 'h1' to 'h4' (a held move key), 'dash', 'q', 'e', 'f'
 }
 /** host -> guest, about 15 times a second (compact; see play.ts snapshot()) */
 export type Snap = Record<string, unknown>
 /** host -> guest: things that happen once */
 export interface Event {
-  kind: 'floor' | 'chest' | 'end' | 'toast' | 'refuse' | 'freed' // refuse: text is 'full', 'version' or 'started'
+  kind: 'floor' | 'chest' | 'end' | 'toast' | 'refuse' | 'freed' | 'exp' // refuse: text is 'full', 'version' or 'started'
   floor?: number
   level?: number // floor: the deep floors' level, when the host goes deeper; freed: the Pokémon's level
   dex?: number // freed: the caged Pokémon, which joins each player's own island
   big?: boolean
   win?: boolean
   text?: string
+  id?: number // exp: which of the guest's Pokémon (its actor id)
+  n?: number // exp: how much, for the guest's own save
 }
 
 export function connectRoom(code: string) {

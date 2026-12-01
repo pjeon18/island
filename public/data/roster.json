@@ -2087,6 +2087,28 @@
    "rarity": "uncommon",
    "needs": "spring"
   },
+  "351": {
+   "name": "Castform",
+   "types": [
+    "normal"
+   ],
+   "evolvesTo": [],
+   "stage": 1,
+   "line": 351,
+   "islands": [],
+   "rarity": "rare"
+  },
+  "352": {
+   "name": "Kecleon",
+   "types": [
+    "normal"
+   ],
+   "evolvesTo": [],
+   "stage": 1,
+   "line": 352,
+   "islands": [],
+   "rarity": "rare"
+  },
   "361": {
    "name": "Snorunt",
    "types": [

@@ -6,7 +6,7 @@ import { Creature } from './creature'
 import * as cloud from './cloud'
 import { CATALOG, EXTRA_ART, EXTRA_DEFS, SLOTS, decorDef } from './decor'
 import { FRIEND_DECOR, friendDecorArt } from './friend-decor'
-import { BALLS, Ball, DESTINATIONS, FOODS, FRIEND_SLOTS, Find, GUIDE_DEX, LAMPS, MEW_ODDS, REACH, WISHES, WISH_ODDS, isMeteorWeek, isNightHour, seasonOf, Game, GameEvent, RESTORE, dayKey, HABITATS, Haul, ISLANDS, JOBS, DUNGEON_NUDGE, MAX_SESSION, Mon, RARE_LONG, Role, Roster, STONES, Weather, Wild, aStone, loadSave, stoneName } from './game'
+import { BALLS, Ball, CASTFORM, CASTFORM_HOURS, DESTINATIONS, FOODS, FRIEND_SLOTS, Find, GUIDE_DEX, LAMPS, MEW_ODDS, REACH, WISHES, WISH_ODDS, isMeteorWeek, isNightHour, seasonOf, Game, GameEvent, RESTORE, dayKey, HABITATS, Haul, ISLANDS, JOBS, DUNGEON_NUDGE, MAX_SESSION, Mon, RARE_LONG, Role, Roster, STONES, Weather, Wild, aStone, loadSave, stoneName } from './game'
 import { CRATER_SPOT, DRAWN_LANDMARKS, LANDMARK_SPOTS, craterArt, drawnLandmark, landmarkArt, spotOf } from './landmarks'
 import { HABITAT_SPOTS } from './habitats'
 import { CatchAnim } from './catch'
@@ -251,7 +251,7 @@ async function syncParty(initial = false) {
   })
   // a traveller back from its trip waits on the island until you collect its finds
   const back = game.save.homecoming ? game.mon(game.save.homecoming.id) : undefined
-  const want = friendMode ? [...game.party] : [...game.party, ...helpers, ...(back && !game.party.includes(back) && !helpers.includes(back) ? [back] : [])]
+  const want = friendMode ? [...game.friendTeam] : [...game.party, ...helpers, ...(back && !game.party.includes(back) && !helpers.includes(back) ? [back] : [])]
   const ids = new Set(want.map((m) => m.id))
   // members who left the party walk off down the dock
   for (const c of scene.creatures) {
@@ -874,7 +874,8 @@ canvas.addEventListener('click', (e) => {
     syncFinds()
     if (got) {
       sfx('coin')
-      hud.toast(got.kind === 'stone' && got.item ? `${aStone(got.item).replace(/^a/, 'A')}!` : FIND_TEXT[got.kind](got.n))
+      if (got.kind === 'shells') hud.toast(`+${got.n}`, false, 'shoal-shell')
+      else hud.toast(got.kind === 'stone' && got.item ? `${aStone(got.item).replace(/^a/, 'A')}!` : FIND_TEXT[got.kind](got.n))
     }
     hud.refreshSheet()
     return
@@ -900,7 +901,8 @@ canvas.addEventListener('click', (e) => {
     syncSea()
     if (got) {
       sfx('coin')
-      hud.toast(FIND_TEXT[got.kind](got.n))
+      if (got.kind === 'shells') hud.toast(`+${got.n}`, false, 'shoal-shell')
+      else hud.toast(FIND_TEXT[got.kind](got.n))
       game.note('find', `${FIND_TEXT[got.kind](got.n)} floated in.`)
     }
     hud.refreshSheet()
@@ -945,7 +947,7 @@ function askReach(id: string) {
       dex: GUIDE_DEX,
       text: `The ${lamp}'s light reaches ${REACH[cur.on].name.toLowerCase()}. How far should it reach at night?`,
       actions: REACH.map((r, i) => ({
-        label: i <= cur.owned ? r.name : `${r.name}, ${r.price - REACH[cur.owned].price} shells`,
+        label: r.name,
         primary: i === cur.on,
         run: () => setReach(id, i),
       })),
@@ -954,9 +956,7 @@ function askReach(id: string) {
   )
 }
 function setReach(id: string, level: number) {
-  const r = game.setLampReach(id, level)
-  if (r === 'shells') return hud.toast('Not enough shells yet.')
-  if (r === 'session') return hud.toast('Buy it at your break.')
+  game.setLampReach(id, level)
   sfx('click')
   hud.refreshSheet()
 }
@@ -1260,7 +1260,7 @@ function meAsMember(): Member {
     name: myName(),
     uid: cloud.whoami()?.id,
     host: friendHost,
-    party: game.party.slice(0, 3).map((m) => ({ dex: m.dex, level: m.level, shiny: !!m.shiny, name: game.name(m) })),
+    party: game.friendTeam.map((m) => ({ dex: m.dex, level: m.level, shiny: !!m.shiny, name: game.name(m) })),
     focusUntil: focusUntil(),
     focusLen: game.save.session?.length ?? undefined,
     v: __BUILD__,
@@ -1557,6 +1557,9 @@ function currentScene(): cloud.Scene5 {
 /** Friends studying now: their Pokémon visit, and you study together (double shells, better odds). */
 async function refreshFriends() {
   if (cloud.cloudState() !== 'ready') return
+  // send your party again every time: an island whose party the server refused before stage 10
+  // (Pokémon past #493) stayed empty until it changed (Paul, 2026-12-01)
+  publishParty()
   const { friends } = await cloud.listFriends()
   const studying = friends.filter((f) => f.studying && f.party.length)
   hud.setFriendsLive(studying.length)
@@ -1791,16 +1794,20 @@ async function bootVisit(v: cloud.FriendScene & { id: string }) {
   scene.setHabitats(v.scene.habitats.filter((h) => ['grass', 'rocks', 'pond', 'cave', 'spring'].includes(h)) as never)
   scene.setDecor(v.scene.decor, v.scene.pos)
   for (const p of v.party) {
-    const sp = await ensure(p.dex)
-    const q = scene.freeSpot()
-    scene.add(sp, q.x, q.y)
+    try {
+      const sp = await ensure(p.dex)
+      const q = scene.freeSpot()
+      scene.add(sp, q.x, q.y)
+    } catch {
+      /* one Pokémon whose art won't load never empties the island */
+    }
   }
   // things you can leave on a friend's island (stage 8): a food from your own bag, your name, a pet
   const mine = loadSave()
   const food = FOODS.find((f) => (mine.foods[f.id] ?? 0) > 0)
   const el = document.createElement('div')
   el.className = 'visit-banner px-panel'
-  el.innerHTML = `<p>${v.name.replace(/[<>&]/g, '')}'s island</p><p class="hint visit-note">${v.studying ? 'Studying now.' : 'Not studying right now.'} Tap a Pokémon to pet it.</p>
+  el.innerHTML = `<p>${v.name.replace(/[<>&]/g, '')}'s island</p><p class="hint visit-note">${v.party.length ? `${v.studying ? 'Studying now.' : 'Not studying right now.'} Tap a Pokémon to pet it.` : `${v.name.replace(/[<>&]/g, '')}'s party hasn't reached the island yet. It arrives the next time they open their island.`}</p>
     <div class="row-actions">${food ? `<button class="px-btn small" data-v="food">Leave ${/^[aeiou]/i.test(food.name) ? 'an' : 'a'} ${food.name}</button>` : ''}<button class="px-btn small" data-v="sign">Sign the signpost</button><button class="px-btn small primary" data-v="home">Go home</button></div>`
   const note = (t: string) => (el.querySelector('.visit-note')!.textContent = t)
   const said = (r: string, ok: string) => note(r === 'ok' ? ok : r === 'already today' ? 'You already did that today.' : r)
@@ -2171,6 +2178,7 @@ function onGame(e: GameEvent) {
       after(8, () => void takeGifts())
       after(12, holidayGift)
       after(14, tellFriendIsland)
+      after(18, castformArrives)
       break
     case 'sea':
       syncSea()
@@ -2618,6 +2626,7 @@ const CHEATS: { title: string; items: [string, string][] }[] = [
   { title: 'Growth', items: [['evolve', 'Lead ready to evolve'], ['stone', 'A stone washes ashore'], ['bond', 'Lead: 10 h bond'], ['lv20', 'Party to Lv 20'], ['strong', 'Party to Lv 34']] },
   { title: 'Eggs', items: [['egg', 'An egg'], ['daycare-egg', 'Day Care egg now'], ['hatch-now', 'Hatch eggs now'], ['jobs-now', 'Jobs pay out now'], ['expedition-back', 'Expedition returns']] },
   { title: 'Friends', items: [['fakefriend', 'A friend studies too'], ['fakewave', 'A friend waves'], ['fakegift', 'Gifts arrive'], ['holiday', 'The holiday tree']] },
+  { title: 'Castform', items: [['castform', 'Castform joins'], ['castform-again', 'Ask again today']] },
   { title: 'Sky', items: [['fi-unlock', 'Open the Friend Island'], ['fi-fly', 'Fly up or home'], ['fi-myth', 'A mythical appears'], ['fi-mew', 'Mew appears'], ['fi-wishes', 'Grant every wish'], ['fi-shells', '+600 shells']] },
   { title: 'Items', items: [['shells', '+300 shells'], ['stars', '+5 Star Pieces'], ['balls', '+5 of each ball'], ['berries', '+3 berries'], ['foods', '+3 of each food']] },
   { title: 'Progress', items: [['hours', '+5 focused hours'], ['dexfill', 'Catch 70% of this dex'], ['unlock', 'Unlock Frost Isle'], ['guardian-reset', 'Un-beat this guardian'], ['dungeon', 'Enter the dungeon'], ['sail-frost', 'Sail to Frost Isle'], ['sail-home', 'Sail home']] },
@@ -2780,6 +2789,14 @@ function cheat(d: string) {
     hud.toast(game.together.length ? 'Studying with Mina. Shells are doubled.' : 'Mina is visiting.')
   }
   if (d === 'fakewave') hud.say({ dex: lead(), emotion: 'Happy', text: 'Mina waved.', auto: 4000 })
+  if (d === 'castform') {
+    game.save.castformCame = false
+    if (!game.hasCastform) {
+      game.save.days['2000-01-02'] = (game.save.days['2000-01-02'] ?? 0) + CASTFORM_HOURS * 60
+    }
+    castformArrives()
+  }
+  if (d === 'castform-again') game.save.castformDay = undefined
   if (d === 'fi-unlock') {
     game.friendIsland.told = false
     unlockFriendIsland()
@@ -2996,6 +3013,14 @@ async function boot() {
       flyHome,
       friendDecor,
       friendCatalog: () => EXTRA_DEFS,
+      castformSun: castformSunshine,
+      setFriendTeam: (ids) => {
+        game.friendIsland.team = ids.slice(0, 3)
+        game.persist()
+        void syncParty()
+        froom?.sendHello(meAsMember())
+        hud.refreshSheet()
+      },
       wishes: () => {
         const fi = game.friendIsland
         return WISHES.map((w) => ({
@@ -3271,6 +3296,30 @@ async function boot() {
   startLoop()
   after(10, holidayGift)
   if (!friendMode) after(16, checkWishes)
+  if (!friendMode) after(20, castformArrives)
+}
+/**
+ * Castform (Paul, 2026-12-01): it drifts in early, once you have focused a couple of hours, and
+ * once a day it can make it sunny for an hour, on the island and in dungeons.
+ */
+function castformArrives() {
+  if (friendMode || visitData || game.inSession || game.save.tutorial !== 'done' || game.save.castformCame || game.hasCastform) return
+  if (game.totalHours() < CASTFORM_HOURS) return
+  game.save.castformCame = true
+  const { mon } = game.befriend(CASTFORM, 10)
+  game.note('catch', 'Castform drifted in on the clouds and stayed.', { dex: CASTFORM })
+  calm('unlock')
+  void syncParty()
+  hud.say({ dex: CASTFORM, emotion: 'Happy', text: `A Castform drifted in on the clouds. It wants to stay${game.save.party.includes(mon.id) ? '' : ', and is resting in your Box'}.`, wait: true })
+  hud.say({ dex: GUIDE_DEX, text: 'Once a day it can make it sunny for an hour, here and in dungeons. Ask it from its card.', wait: true })
+  hud.refreshSheet()
+}
+function castformSunshine() {
+  if (!game.castformSunshine()) return hud.toast('Castform made it sunny today already. Ask again tomorrow.', true)
+  calm('confirm')
+  game.note('other', 'Castform made it sunny for an hour.', { dex: CASTFORM })
+  hud.say({ dex: CASTFORM, emotion: 'Happy', text: "Castform made it sunny. It lasts an hour, here and in dungeons.", auto: 5000 })
+  hud.refreshSheet()
 }
 
 /**

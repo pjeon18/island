@@ -784,8 +784,8 @@ export class Scene {
         const breath = 0.88 + 0.12 * Math.sin((this.time * Math.PI * 2) / 9 + d.x)
         g.globalCompositeOperation = 'lighter'
         const grad = g.createRadialGradient(cx, cy, 0, cx, cy, r)
-        grad.addColorStop(0, `rgba(${gl.rgb}, ${0.12 * night * breath})`)
-        grad.addColorStop(0.4, `rgba(${gl.rgb}, ${0.04 * night * breath})`)
+        grad.addColorStop(0, `rgba(${gl.rgb}, ${0.06 * night * breath})`)
+        grad.addColorStop(0.5, `rgba(${gl.rgb}, ${0.035 * night * breath})`)
         grad.addColorStop(1, `rgba(${gl.rgb}, 0)`)
         g.fillStyle = grad
         g.fillRect(cx - r, cy - r, r * 2, r * 2)
@@ -882,7 +882,8 @@ export class Scene {
       const fire = gl.r >= 28
       const flick = fire ? 0.88 + 0.08 * Math.sin(t * 2.3 + d.x) + 0.04 * Math.sin(t * 5.1) : 0.95 + 0.05 * Math.sin((t * Math.PI * 2) / 9)
       const reach = d.id ? this.lampReach(d.id) : 1
-      out.push({ x: d.x + gl.x, y: d.y + gl.y + 3, z: fire ? 10 : 14, r: (fire ? 62 : 44) * reach, color: fire ? [1, 0.56, 0.26] : warm, power: (fire ? 2.1 : 1.5) * k * flick })
+      // softer at the source and spread further (Paul, 2026-12-01: "way too intense at the source")
+      out.push({ x: d.x + gl.x, y: d.y + gl.y + 3, z: fire ? 10 : 14, r: (fire ? 62 : 44) * reach, color: fire ? [1, 0.56, 0.26] : warm, power: (fire ? 1.3 : 0.9) * k * flick, curve: 1.35 })
     }
     for (const c of this.creatures) {
       if (c.state === 'gone' || c.hidden || !this.glowDex.has(c.sp.dex)) continue

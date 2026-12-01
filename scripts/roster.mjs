@@ -73,6 +73,10 @@ export const LINES = [
   { dex: 251, rarity: 'mythical', islands: [] }, // Celebi, the time shrine
   { dex: 719, rarity: 'mythical', islands: [] }, // Diancie, the crystal garden
 
+  // ---------- helpers who never pass by (2026-12-01, docs/DUNGEON_V3.md) ----------
+  { dex: 351, rarity: 'rare', islands: [] }, // Castform, who joins early and can make it sunny
+  { dex: 352, rarity: 'rare', islands: [] }, // Kecleon, the shopkeeper in the dungeons
+
   // ---------- hatched only (2026-11-12, docs/CONTENT_PLAN.md) ----------
   // babies from Day Care pairs, Wooper's Togepi, and expedition eggs; they never pass by
   { dex: 172, rarity: 'baby', islands: [] }, // Pichu (from a Pikachu-line pair)

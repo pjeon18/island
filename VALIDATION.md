@@ -1,5 +1,16 @@
 # Validation
 
+## Dungeon v3 (2026-12-01, docs/DUNGEON_V3.md)
+- **Fights and art** were built and checked by two helper agents; their notes and numbers are in `docs/DUNGEON_V3_FIGHTS.md` (autopilot runs, EXP, two-tab co-op) and `docs/DUNGEON_V3_ART.md` (before and after shots of every place).
+- **Floor generation:** 600 Pier Hollow floors had a pack on 72%, the shop on 33%, a switch on 31% and a talker on 57%; all six packs and all three talkers came up evenly. The stall is only placed where it cuts nothing off (a flood fill from the start with its tiles shut).
+- **Seed 11, B2 of Pier Hollow, solo:** Kecleon stands behind the counter with the rug in front. F opened the shop, which paused the run; an Oran Berry took 20 shells from the save and went into the run, and Done resumed with Kecleon's goodbye. Marill said "The stairs here are sealed. I saw a switch somewhere west." Before the switch the stairs had a stone slab and said they were sealed; stepping on the switch opened them and saved `2:switch`. Walking up to Gengar woke Haunter and Gastly with it ("Gengar and its pack are coming!"), and Gengar left a chest that held a Poké Ball.
+- **Seed 11 in co-op (two tabs, stepped by hand):** the guest built the same floor (the shop on the same tile, the switch, the sealed stairs, Marill). The guest stepping on the switch opened it on the host and the guest saw it open. The guest's F on the rug opened the shop, a Sitrus Berry took 60 shells from the guest's save, and the host's run got it.
+- **Sun:** with Castform's sunshine on, the door shows "Weather: Sunny for 4 min" and B1's title card adds "Castform's sunshine reaches down here."; the cave is brighter and warmer.
+- **Island moves editor:** Charizard's card listed its four with Change; the picker showed six on one line each, refused a fifth, took Power Gem in Ember's place, and saved it to the Pokémon.
+- **End screen:** a defeat with shells, balls, berries, a Star Piece, honey and a freed Larvitar showed each as a picture with its count and Larvitar's face. The line under it now says the EXP is kept.
+- `npx tsc --noEmit` and `npm run build` pass.
+- **Not verified:** a full hand-played run with a keyboard, packs and shops on Glacier Grotto, Ember Crater and the explorations, and the shop and talkers at phone size.
+
 ## The Friend Island (2026-11-30 to 12-01, docs/FRIEND_ISLAND.md)
 - **The place:** `?friend=1` with the island open shows the sky island: pink sky with cloud banks and drifting clouds, a pastel lawn with a cream rim, lavender rock with cracks, crystals and vines, the blossom tree, the Home arrow, your party, Wooper's two first lines. At 22:00 the sky turns lavender and fire types glow. A first try showed the rock as stripes and a ghostly lawn patch; both were repainted.
 - **Menus:** the Island button up here says Friend Island with Decor and Wishes; Friends has Fly home. All eight social pieces were bought and placed from Decor, the seven wish pieces placed after the wishes cheat, and all 15 draw (a first try drew none, because the scene only walked Home's spots).

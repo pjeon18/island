@@ -6,6 +6,7 @@
 import type { CloudState, Friend, FriendRequest, Me, Trade } from './cloud'
 import { click, sfx } from './audio'
 import { GUIDE } from './guide'
+import { learnable, moveLine, movesFor, reachWord } from './moves'
 import { INTROS, OLD_INTRO, introKey } from './intros'
 import { CATALOG, SLOTS, decorDef } from './decor'
 import { CUSTOM_MAX, CUSTOM_MIN, DEX_MILESTONES, EXPEDITIONS, LAMPS, REACH, WEATHER_TYPES, Weather, BALLS, DESTINATIONS, GUIDE_DEX, RESTORE, STONES, TASK_HOURS, berryExp, LogEntry, BOND_FOR_FRIENDSHIP, Ball, DAYCARE_EVERY, DECOR_LOVES, Evolution, UPGRADES, FOODS, GROWTH, Game, HABITATS, HABITAT_HOURS, Habitat, ISLANDS, IslandId, JOBS, JobId, Mon, PARTY_MAX, Role, aStone, expToNext, jobEvery, stoneName } from './game'
@@ -278,6 +279,10 @@ export interface HudHandlers {
   inviteFriendIsland?: (friendId: string, name: string) => void
   joinFriendIsland?: (code: string) => void
   /** Each wish: the mythical, the goal, how far along, and whether it came true or the mythical lives here. */
+  /** Castform's sunshine, once a day (2026-12-01). */
+  castformSun?: () => void
+  /** Who flies up to the Friend Island with you (up to three). */
+  setFriendTeam?: (ids: string[]) => void
   wishes?: () => { dex: number; name: string; goal: string; have: number; need: number; unit: string; granted: boolean; decor?: string; caught: boolean; seen: boolean }[]
   /** An island arrow: -1 for the previous island, 1 for the next. */
   islandArrow?: (dir: number) => void
@@ -371,6 +376,10 @@ export class Hud {
   private openMon: string | null = null
   private friendMore: string | null = null // the friend card showing its other buttons
   private stonePick: string | null = null
+  // the Moves picker on a Pokémon's card (2026-12-01): whose, its four by key (null is a free key), and a note
+  private movePick: string | null = null
+  private moveSlots: (string | null)[] = []
+  private moveNote = ''
   private dexPick: number | null = null
   private note = ''
   private friendsCache: { friends: Friend[]; requests: FriendRequest[]; error?: string } | null = null
@@ -798,8 +807,10 @@ export class Hud {
   }
 
   /** A short note at the top. `long` lets it wrap and stay longer (the weather tile's line). */
-  toast(text: string, long = false) {
+  toast(text: string, long = false, item?: string) {
+    // an item's icon in front instead of its name (Paul, 2026-12-01: "a shell symbol instead of shells")
     this.toastEl.textContent = text
+    if (item) this.toastEl.insertAdjacentHTML('afterbegin', icon(item, 'ico-s'))
     this.toastEl.classList.toggle('wrap', long)
     this.toastEl.classList.add('show')
     window.clearTimeout(this.toastTimer)
@@ -840,6 +851,7 @@ export class Hud {
   hideSummary() {
     if (this.summaryId) this.dropAsks('menu')
     this.summaryId = null
+    this.movePick = null
     this.el.querySelector<HTMLElement>('.hud-summary')!.hidden = true
   }
   private renderSummary() {
@@ -847,7 +859,7 @@ export class Hud {
     const g = this.game
     const m = this.summaryId ? g.mon(this.summaryId) : undefined
     if (!m) return this.hideSummary()
-    const key = `${m.id}:${m.dex}:${m.level}:${m.exp}:${m.focusedMin}:${g.roleOf(m.id)}:${m.heldItem}:${m.noEvolve}:${g.inSession}:${g.save.berries}:${this.stonePick}:${!!g.save.expedition}:${g.save.party.length}`
+    const key = `${m.id}:${m.dex}:${m.level}:${m.exp}:${m.focusedMin}:${g.roleOf(m.id)}:${m.heldItem}:${m.noEvolve}:${g.inSession}:${g.save.berries}:${this.stonePick}:${this.movePick}:${this.moveSlots.join(',')}:${this.moveNote}:${(m.moves ?? []).join(',')}:${!!g.save.expedition}:${g.save.party.length}:${g.castformReady}`
     if (key === this.summaryKey && !el.hidden) return
     this.summaryKey = key
     // the same card as in the menu (Paul, 2026-11-30), with Pet, since this one came from a tap
@@ -1229,6 +1241,7 @@ export class Hud {
   }
   /** Who could go: a row of faces under an open task (Paul, 2026-11-30: send Pokémon from Helpers). */
   private tripPick: string | null = null
+  private fteamPick = false
   private helperPick(task: string, role?: Role) {
     const g = this.game
     const s = g.save
@@ -1339,6 +1352,10 @@ export class Hud {
         ? `<div class="row-actions stone-row">${usable.map((e) => btn(`data-give="${m.id}:${e.item}"`, `${icon(e.item!, 'ico-s')}${g.name(e.dex)}`)).join('')}${btn('data-stonecancel="1"', 'Cancel')}</div>`
         : ''
     const notes = [m.heldItem ? `${icon(m.heldItem, 'ico-s')}Holding ${aStone(m.heldItem)}.` : '', m.noEvolve ? 'Ready to evolve.' : ''].filter(Boolean).join(' ')
+    const head = `<div class="sum-head"><img class="sum-face" src="${portraitUrl(m.dex, 'Happy')}" alt="" onerror="this.src='${portraitUrl(m.dex)}'" />
+          <div class="sum-id"><p>${esc(g.name(m))} <span class="hint">Lv${m.level}</span>${m.shiny ? ' <span class="shiny-mark">Shiny</span>' : ''}</p><p class="sum-types">${types}</p></div>
+          <button class="close-x" ${close} aria-label="Close"></button></div>`
+    if (this.movePick === m.id) return `<div class="mon-card picking">${head}<div class="mon-detail compact-acts">${this.movesHtml(m, btn)}</div></div>`
     return `
       <div class="mon-card">
         <div class="sum-head"><img class="sum-face" src="${portraitUrl(m.dex, 'Happy')}" alt="" onerror="this.src='${portraitUrl(m.dex)}'" />
@@ -1352,16 +1369,41 @@ export class Hud {
           <div class="row-actions">
             ${btn(`data-feed="${m.id}"`, `${icon('oran-berry', 'ico-s')}Feed +${berryExp(m.level)}`, locked || s.berries <= 0, true)}
             ${pet ? btn('data-s="pet"', 'Pet') : ''}
+            ${m.dex === 351 ? btn('data-sunny="1"', g.castformReady ? 'Sunshine' : 'Sunny tomorrow', !g.castformReady) : ''}
             ${usable.length && !m.heldItem ? btn(`data-stones="${m.id}"`, 'Give a stone', locked) : ''}
             ${m.heldItem ? btn(`data-take="${m.id}"`, 'Take stone', locked) : ''}
             ${m.noEvolve ? btn(`data-allow="${m.id}"`, 'Let it evolve') : ''}
             ${g.canSailorTrade(m.id) ? btn(`data-sailor="${m.id}"`, "Sailor's trade", locked, true) : ''}
           </div>
           ${stoneRow}
+          ${this.movesHtml(m, btn)}
           ${stays.length ? `<p class="act-label">Stay</p><div class="row-actions">${stays.join('')}</div>` : ''}
           ${trips ? `<p class="act-label">Trip</p><div class="row-actions">${trips}</div>` : ''}
         </div>
       </div>`
+  }
+  /**
+   * Its dungeon moves on the card (2026-12-01): the four it uses, numbered by their key, and Change,
+   * which opens the six it can learn in two columns (its own type on the left, coverage and support
+   * on the right), the same picker as at the dungeon door.
+   */
+  private movesHtml(m: Mon, btn: (attrs: string, label: string, dis?: boolean, primary?: boolean) => string) {
+    const types = this.game.species(m.dex)?.types ?? ['normal']
+    if (this.movePick !== m.id) {
+      const four = movesFor(types, m.level, m.moves)
+      return `<p class="act-label">Moves</p><div class="row-actions mv-row">${four.map((mv, i) => `<span class="mv-chip"><span class="type t-${mv.type}">${i + 1}</span>${mv.name}</span>`).join('')}${btn(`data-moves="${m.id}"`, 'Change')}</div>`
+    }
+    const mine = this.moveSlots
+    const empty = mine.filter((x) => !x).length
+    const six = learnable(types, m.level)
+      .map((mv) => {
+        const n = mine.indexOf(mv.id)
+        // one line each: the door's Moves screen has room for what each one does, the card keeps it in the tooltip
+        return `<button class="mv-opt${n >= 0 ? ' on' : ''}" data-mvset="${mv.id}" aria-pressed="${n >= 0}" title="${moveLine(mv)}"><i>${n >= 0 ? n + 1 : ''}</i><span class="mv-nm">${mv.name}</span><span class="type t-${mv.type}">${mv.type.toUpperCase()}</span><span class="mv-rc">${reachWord(mv)}</span></button>`
+      })
+      .join('')
+    const note = this.moveNote || (empty ? `Choose ${empty === 1 ? 'one more' : `${empty} more`}.` : 'Its four moves in dungeons.')
+    return `<div class="mv-pick"><p class="hint">${note}</p><div class="mv-grid">${six}</div><div class="row-actions">${btn('data-movesdone="1"', 'Done', false, true)}</div></div>`
   }
   /** A Pokémon in a list: a row, or its card once opened. */
   private monRow(m: Mon) {
@@ -1417,7 +1459,7 @@ export class Hud {
       const known = seen.has(d)
       const from = Object.entries(g.roster).find(([, s]) => s.evolvesTo.some((e) => e.dex === d))
       const how = (() => {
-        if (sp.stage === 1 && sp.rarity === 'deep') return 'Found at the bottom of a dungeon, after you clear it.'
+        if (sp.stage === 1 && sp.rarity === 'deep') return 'Locked in a cage in a dungeon. Find the key on that floor to free it.'
         if (sp.rarity === 'mythical') return d === 151 ? 'Mythical. It drifts over a Friend Island now and then.' : 'Mythical. It comes to a Friend Island when its wish comes true.'
         if (sp.stage === 1) return `${sp.rarity === 'starter' ? 'Starter.' : `${sp.rarity === 'common' ? 'Common' : sp.rarity === 'uncommon' ? 'Uncommon' : 'Rare'}.`} ${g.lureNotes(d, (id) => decorDef(id)?.name ?? id).join(' ')}`
         if (!from) return ''
@@ -1511,7 +1553,7 @@ export class Hud {
             : `<button class="px-btn small primary" data-fplace="${item.id}" ${locked ? 'disabled' : ''}>Place</button>`
         const lamp = owned && LAMPS.has(item.id) ? g.save.lamps?.[item.id] ?? { on: 0, owned: 0 } : null
         const reach = lamp
-          ? `<p class="hint reach-label">Reach</p><div class="segs reach">${REACH.map((r, i) => `<button class="seg${lamp.on === i ? ' on' : ''}" data-reach="${item.id}|${i}" ${i > lamp.owned && (locked || g.save.shells < r.price - REACH[lamp.owned].price) ? 'disabled' : ''}>${i > lamp.owned ? `${icon('shoal-shell', 'ico-s')}${r.price - REACH[lamp.owned].price}` : r.name}</button>`).join('')}</div>`
+          ? `<p class="hint reach-label">Reach</p><div class="segs reach">${REACH.map((r, i) => `<button class="seg${lamp.on === i ? ' on' : ''}" data-reach="${item.id}|${i}">${r.name}</button>`).join('')}</div>`
           : ''
         return `<div class="decor-card${placed.has(item.id) ? ' on' : ''}${item.wish ? ' wish' : ''}" title="${esc(item.blurb)}"><p>${item.name}</p><p class="hint">${item.wish ? `For ${item.wish}` : owned ? (placed.has(item.id) ? 'Placed' : 'Stored') : 'Shop'}</p><div class="row-actions">${act}</div>${reach}</div>`
       })
@@ -1556,7 +1598,7 @@ export class Hud {
       // a lamp's reach (2026-11-30): Near, Wide and Far, the ones not bought yet with their price
       const lamp = owned && LAMPS.has(item.id) ? g.save.lamps?.[item.id] ?? { on: 0, owned: 0 } : null
       const reach = lamp
-        ? `<p class="hint reach-label">Reach</p><div class="segs reach">${REACH.map((r, i) => `<button class="seg${lamp.on === i ? ' on' : ''}" data-reach="${item.id}|${i}" ${i > lamp.owned && (locked || g.save.shells < r.price - REACH[lamp.owned].price) ? 'disabled' : ''} title="${i > lamp.owned ? `${r.name}, ${r.price - REACH[lamp.owned].price} shells` : r.name}">${i > lamp.owned ? `${icon('shoal-shell', 'ico-s')}${r.price - REACH[lamp.owned].price}` : r.name}</button>`).join('')}</div>`
+        ? `<p class="hint reach-label">Reach</p><div class="segs reach">${REACH.map((r, i) => `<button class="seg${lamp.on === i ? ' on' : ''}" data-reach="${item.id}|${i}">${r.name}</button>`).join('')}</div>`
         : ''
       return `<div class="decor-card${placed.has(item.id) ? ' on' : ''}" title="${loves ? `Loved by ${loves}` : ''}"><p>${item.name}</p><p class="hint">${owned ? (placed.has(item.id) ? 'Placed' : 'Stored') : 'Shop'}</p><div class="row-actions">${act}</div>${reach}</div>`
     }).join('')
@@ -1606,7 +1648,7 @@ export class Hud {
       const rows = [
         row('Focused hours', `${Math.floor(Math.min(p.hours, r.hours))} of ${r.hours}`, p.hours >= r.hours),
         row('Species', `${Math.min(p.species, r.species)} of ${r.species}`, p.species >= r.species),
-        row('Shells', `${r.shells}`, p.shells >= r.shells),
+        row(icon('shoal-shell', 'ico-s'), `${r.shells}`, p.shells >= r.shells),
         row('Star Pieces', `${r.stars}`, p.stars >= r.stars),
         ...(r.guardian ? [row(`Beat ${g.name(ISLANDS.find((i) => i.id === r.guardian)!.guardian.dex)}`, p.guardian ? 'Done' : 'Not yet', p.guardian)] : []),
       ].join('')
@@ -1755,8 +1797,14 @@ export class Hud {
         ? `<p class="note">Your room code is <b class="room-code">${room.code}</b>. Invite a friend below, or give them the code.${here}</p>`
         : `<p class="note">You're on ${esc(room.hostName || 'a friend')}'s Friend Island.${here}</p>`
       : ''
+    // who came along (Paul, 2026-12-01): up to three, changed here and seen by everyone at once
+    const team = this.game.friendTeam
+    const teamRow = `<div class="fteam"><span class="hint">With you</span>${team.map((m) => `<img src="${portraitUrl(m.dex)}" alt="${esc(this.game.name(m))}" title="${esc(this.game.name(m))}" />`).join('')}<button class="px-btn small" data-fteam="1">${this.fteamPick ? 'Done' : 'Change'}</button></div>`
+    const picker = this.fteamPick
+      ? `<div class="fteam-pick">${this.game.party.map((m) => `<button class="pick-face${team.includes(m) ? ' on' : ''}" data-ftm="${m.id}" title="${esc(this.game.name(m))}"><img src="${portraitUrl(m.dex)}" alt="" /><i>${m.level}</i></button>`).join('')}<p class="hint">Up to three come along.</p></div>`
+      : ''
     const fly = this.h.friendMode
-      ? `<div class="fly-row"><button class="px-btn small" data-act="flyhome">Fly home</button></div>${roomLine}`
+      ? `<div class="fly-row"><button class="px-btn small" data-act="flyhome">Fly home</button></div>${roomLine}${teamRow}${picker}`
       : this.h.friendUnlocked?.()
         ? `<div class="fly-row"><button class="px-btn small primary" data-act="flyfriend">Fly to the Friend Island</button></div>`
         : ''
@@ -1920,6 +1968,17 @@ export class Hud {
       this.closeSheet()
       return act === 'flyfriend' ? this.h.flyFriend?.() : this.h.flyHome?.()
     }
+    if (at('fteam')) {
+      this.fteamPick = !this.fteamPick
+      return this.renderSheet()
+    }
+    const ftm = at('ftm')
+    if (ftm) {
+      const cur = this.game.friendTeam.map((m) => m.id)
+      const next = cur.includes(ftm) ? cur.filter((x) => x !== ftm) : [...cur, ftm].slice(-3)
+      if (next.length) this.h.setFriendTeam?.(next)
+      return
+    }
     const finv = at('finvite')
     if (finv) {
       const [fid, fname] = finv.split('|')
@@ -2015,6 +2074,16 @@ export class Hud {
       this.game.persist()
       return this.renderSheet()
     }
+    if (at('sunny')) {
+      return this.ask({
+        dex: 351,
+        text: 'Ask Castform for an hour of sunshine? It reaches the dungeons too. It can do this once a day.',
+        actions: [
+          { label: 'Yes', primary: true, run: () => this.h.castformSun?.() },
+          { label: 'No', run: () => {} },
+        ],
+      })
+    }
     const reachAt = at('reach')
     if (reachAt) {
       const [id, lv] = reachAt.split('|')
@@ -2095,10 +2164,43 @@ export class Hud {
       this.lastFocusKey = ''
       return this.renderSheet()
     }
+    const mvFor = at('moves')
+    if (mvFor) {
+      const m = this.game.mon(mvFor)
+      if (m) {
+        this.movePick = m.id
+        this.moveSlots = movesFor(this.game.species(m.dex)?.types ?? ['normal'], m.level, m.moves).map((x) => x.id)
+        this.moveNote = ''
+      }
+      return this.renderSheet()
+    }
+    const mvSet = at('mvset')
+    if (mvSet && this.movePick) {
+      const m = this.game.mon(this.movePick)
+      const s = this.moveSlots
+      const i = s.indexOf(mvSet)
+      this.moveNote = ''
+      if (i >= 0) s[i] = null
+      else if (s.indexOf(null) >= 0) s[s.indexOf(null)] = mvSet
+      else this.moveNote = 'It knows four already. Drop one first.'
+      // saved at once; a Pokémon left with fewer than four is topped up with its usual ones in a dungeon
+      if (m) {
+        m.moves = s.filter((x): x is string => !!x)
+        this.game.persist()
+      }
+      sfx('tab')
+      return this.renderSheet()
+    }
+    if (at('movesdone')) {
+      this.movePick = null
+      this.moveNote = ''
+      return this.renderSheet()
+    }
     const open = at('open')
     if (open) {
       this.openMon = this.openMon === open ? null : open
       this.stonePick = null
+      this.movePick = null
       this.dropAsks('menu')
       return this.renderSheet()
     }
