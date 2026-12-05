@@ -9,7 +9,7 @@ import { GUIDE } from './guide'
 import { learnable, moveLine, movesFor, reachWord } from './moves'
 import { INTROS, OLD_INTRO, introKey } from './intros'
 import { CATALOG, SLOTS, decorDef } from './decor'
-import { CUSTOM_MAX, CUSTOM_MIN, DEX_MILESTONES, EXPEDITIONS, LAMPS, REACH, WEATHER_TYPES, Weather, BALLS, DESTINATIONS, GUIDE_DEX, RESTORE, STONES, TASK_HOURS, berryExp, LogEntry, BOND_FOR_FRIENDSHIP, Ball, DAYCARE_EVERY, DECOR_LOVES, Evolution, UPGRADES, FOODS, GROWTH, Game, HABITATS, HABITAT_HOURS, Habitat, ISLANDS, IslandId, JOBS, JobId, Mon, PARTY_MAX, Role, aStone, expToNext, jobEvery, stoneName } from './game'
+import { CUSTOM_MAX, CUSTOM_MIN, DEX_MILESTONES, EXPEDITIONS, LAMPS, REACH, WEATHER_TYPES, Weather, BALLS, DESTINATIONS, GUIDE_DEX, RESTORE, STONES, TASK_HOURS, LURE_HOURS, berryExp, LogEntry, BOND_FOR_FRIENDSHIP, Ball, DAYCARE_EVERY, DECOR_LOVES, Evolution, UPGRADES, FOODS, GROWTH, Game, HABITATS, HABITAT_HOURS, Habitat, ISLANDS, IslandId, JOBS, JobId, Mon, PARTY_MAX, Role, aStone, expToNext, jobEvery, stoneName, MAX_LEVEL, taskIsland, landmarkName } from './game'
 
 const BASE = import.meta.env.BASE_URL
 export const portraitUrl = (dex: number, emo = 'Normal') => `${BASE}sprites/${String(dex).padStart(4, '0')}/${emo}.png`
@@ -222,6 +222,9 @@ const fmtLen = (sec: number) => {
 }
 const tabIcon = (src: string) => (src ? `<img class="ico" src="${src}" alt="" />` : `<span class="dots"><i></i><i></i><i></i></span>`)
 
+/** How full a Pokémon's EXP bar is. At the top level it reads full (Paul, 2026-12-04). */
+const expPct = (m: Mon) => (m.level >= MAX_LEVEL ? 100 : Math.max(0, Math.min(100, Math.round((m.exp / expToNext(m.level)) * 100))))
+
 export interface DialogAction {
   label: string
   primary?: boolean
@@ -242,6 +245,12 @@ export interface Dialog {
   task?: boolean
   /** A label to find this line again (the check-in is 'checkin'). */
   tag?: string
+  /**
+   * This line needs an answer and cannot be clicked away (Paul, 2026-12-04: everything else should
+   * be clickable through at any point). Only the check-in, the tour's choices and the visitor's
+   * prompt set it.
+   */
+  must?: boolean
   /**
    * A question raised by a tap (set by `ask`): 'menu' for one raised in a menu or a Pokémon's card,
    * which closes with them, 'island' for one raised on the island.
@@ -460,7 +469,7 @@ export class Hud {
       'click',
       (e) => {
         const d = this.current
-        if (!d?.wait || d.actions?.length || d.task) return
+        if (!this.canDismiss(d)) return
         const t = e.target as HTMLElement
         if (t.closest('button, input, select, .hud-dialog, .hud-sheet, .hud-catch, .hud-cheats, .hud-summary')) return
         e.stopPropagation()
@@ -674,7 +683,7 @@ export class Hud {
       this.party.classList.add('tiles')
       this.party.innerHTML = g.party
         .map((m) => {
-          const pct = Math.round((m.exp / expToNext(m.level)) * 100)
+          const pct = expPct(m)
           return `<span class="ptile${m.shiny ? ' shiny' : ''}"><img src="${portraitUrl(m.dex)}" alt="" /><i><i style="width:${pct}%"></i></i></span>`
         })
         .join('')
@@ -708,15 +717,20 @@ export class Hud {
     if (this.current === d) this.dismiss()
     else this.queue = this.queue.filter((x) => x !== d)
   }
-  /** Advance a waiting line (a click on the text box, or Space/Enter). */
+  /**
+   * One rule for every line (Paul, 2026-12-04): a click anywhere that is not one of its buttons
+   * closes it. A line with buttons can be clicked through too, which just dismisses it and leaves
+   * the buttons working while it shows. Only a line marked `must` (the check-in, the tour's
+   * choices, the visitor's prompt) and a tour instruction (`task`) stay.
+   */
+  canDismiss(d: Dialog | null = this.current) {
+    return !!d && !d.must && !d.task
+  }
+  /** Advance the line showing (a click on the text box or the island, or Space/Enter). */
   advance() {
-    const d = this.current
-    // a line with no buttons closes on a click, whether it waits for one or would close on a timer
-    // (Paul, 2026-11-12: a tapped landmark's line couldn't be clicked away); tour instructions stay
-    if (d && !d.actions?.length && !d.task && (d.wait || d.auto)) {
-      sfx('blip')
-      this.dismiss()
-    }
+    if (!this.canDismiss()) return
+    sfx('blip')
+    this.dismiss()
   }
   get busy() {
     return !!this.current
@@ -1183,7 +1197,12 @@ export class Hud {
     const ex = s.expedition
     const traveller = ex ? g.mon(ex.id) : s.homecoming ? g.mon(s.homecoming.id) : undefined
     const dc = s.daycare.ids.filter(Boolean).map((id) => g.mon(id!)).filter((m): m is Mon => !!m)
-    const hoursLock = (id: string) => (g.taskOpen(id) ? undefined : `At ${TASK_HOURS[id]} ${TASK_HOURS[id] === 1 ? 'hour' : 'hours'}`)
+    // a task opens on an island, then with focused hours (Paul, 2026-12-04)
+    const islandLock = (id: string) => {
+      const isl = taskIsland(id)
+      return g.reached(isl) ? undefined : `Opens on ${ISLANDS.find((i) => i.id === isl)!.name}`
+    }
+    const hoursLock = (id: string) => islandLock(id) ?? (g.taskOpen(id) ? undefined : `At ${TASK_HOURS[id]} ${TASK_HOURS[id] === 1 ? 'hour' : 'hours'}`)
     const jobTask = (id: JobId, what: string): Task => {
       const j = job(id)
       const who = onJob(id)
@@ -1260,7 +1279,7 @@ export class Hud {
     let trips = ''
     const tm = task === 'trips' && this.tripPick ? g.mon(this.tripPick) : undefined
     if (tm) {
-      const far = [...DESTINATIONS].reverse().find((d) => tm.level >= d.level)
+      const far = [...g.destinations].reverse().find((d) => tm.level >= d.level)
       trips = `<div class="row-actions"><button class="px-btn small" data-trip="${tm.id}|0">Shore</button><button class="px-btn small" data-trip="${tm.id}|1">Far shore</button>${far ? `<button class="px-btn small" data-trip="${tm.id}|${far.id}">${far.name}</button>` : ''}</div>`
     }
     return `<p class="hint pick-title">${task === 'trips' ? (tm ? `Where does ${g.name(tm)} go?` : 'Who goes?') : 'Who helps?'}</p><div class="pick-faces">${faces}</div>${trips}`
@@ -1329,6 +1348,7 @@ export class Hud {
     const role = g.roleOf(m.id)
     const lives = g.livesOn(m.id)
     const need = expToNext(m.level)
+    const maxed = m.level >= MAX_LEVEL
     const types = (g.species(m.dex)?.types ?? ['normal']).map((t) => `<span class="type t-${t}">${t.toUpperCase()}</span>`).join('')
     const locked = g.inSession
     const usable = g.evolutionOptions(m).filter((e: Evolution) => e.item && (s.bag[e.item] ?? 0) > 0)
@@ -1344,7 +1364,7 @@ export class Hud {
           ...JOBS.filter((j) => g.canDoJob(m, j.id) && role !== `job:${j.id}`).map((j) => btn(`data-role="${m.id}|job:${j.id}"`, j.name, busy || !!s.jobs[j.id])),
         ].filter(Boolean)
     // trips are named by where they go; the question says how long
-    const far = [...DESTINATIONS].reverse().find((d) => m.level >= d.level)
+    const far = [...g.destinations].reverse().find((d) => m.level >= d.level)
     const tripOff = busy || !!s.expedition || !!s.homecoming
     const trips = away || !g.taskOpen('trips') ? '' : [btn(`data-trip="${m.id}|0"`, 'Shore', tripOff), btn(`data-trip="${m.id}|1"`, 'Far shore', tripOff), far ? btn(`data-trip="${m.id}|${far.id}"`, far.name, tripOff) : ''].join('')
     const stoneRow =
@@ -1361,13 +1381,13 @@ export class Hud {
         <div class="sum-head"><img class="sum-face" src="${portraitUrl(m.dex, 'Happy')}" alt="" onerror="this.src='${portraitUrl(m.dex)}'" />
           <div class="sum-id"><p>${esc(g.name(m))} <span class="hint">Lv${m.level}</span>${m.shiny ? ' <span class="shiny-mark">Shiny</span>' : ''}</p><p class="sum-types">${types}</p></div>
           <button class="close-x" ${close} aria-label="Close"></button></div>
-        <p class="sum-line"><span class="hint">EXP</span><span class="thin wide"><i style="width:${Math.round((m.exp / need) * 100)}%"></i></span><span class="hint">${need - m.exp} to Lv${m.level + 1}</span></p>
+        <p class="sum-line"><span class="hint">EXP</span><span class="thin wide"><i style="width:${expPct(m)}%"></i></span><span class="hint">${maxed ? 'At its highest level.' : `${need - m.exp} to Lv${m.level + 1}`}</span></p>
         <p class="sum-line hint">${this.whereText(m)}. ${fmtMinutes(m.focusedMin)} together.</p>
         ${notes ? `<p class="sum-line hint">${notes}</p>` : ''}
         <div class="mon-detail compact-acts">
           <p class="act-label">Care</p>
           <div class="row-actions">
-            ${btn(`data-feed="${m.id}"`, `${icon('oran-berry', 'ico-s')}Feed +${berryExp(m.level)}`, locked || s.berries <= 0, true)}
+            ${btn(`data-feed="${m.id}"`, `${icon('oran-berry', 'ico-s')}Feed${maxed ? '' : ` +${berryExp(m.level)}`}`, locked || maxed || s.berries <= 0, true)}
             ${pet ? btn('data-s="pet"', 'Pet') : ''}
             ${m.dex === 351 ? btn('data-sunny="1"', g.castformReady ? 'Sunshine' : 'Sunny tomorrow', !g.castformReady) : ''}
             ${usable.length && !m.heldItem ? btn(`data-stones="${m.id}"`, 'Give a stone', locked) : ''}
@@ -1375,6 +1395,7 @@ export class Hud {
             ${m.noEvolve ? btn(`data-allow="${m.id}"`, 'Let it evolve') : ''}
             ${g.canSailorTrade(m.id) ? btn(`data-sailor="${m.id}"`, "Sailor's trade", locked, true) : ''}
           </div>
+          ${maxed ? `<p class="act-why">A Pokémon at level ${MAX_LEVEL} does not eat berries.</p>` : ''}
           ${stoneRow}
           ${this.movesHtml(m, btn)}
           ${stays.length ? `<p class="act-label">Stay</p><div class="row-actions">${stays.join('')}</div>` : ''}
@@ -1410,7 +1431,7 @@ export class Hud {
     const g = this.game
     const inParty = g.save.party.includes(m.id)
     if (this.openMon === m.id) return `<div class="mon-row open${inParty ? ' in' : ''}">${this.monCard(m, `data-open="${m.id}"`)}</div>`
-    const pct = Math.round((m.exp / expToNext(m.level)) * 100)
+    const pct = expPct(m)
     const role = g.roleOf(m.id)
     const status =
       role !== 'party' && role !== 'box'
@@ -1604,17 +1625,24 @@ export class Hud {
     }).join('')
     const star = icon('star-piece', 'ico-s')
     const shell = icon('shoal-shell', 'ico-s')
-    const habitats = HABITATS.filter((h) => (!h.only || h.only === g.save.island) && h.not !== g.save.island).map((h) => {
+    // only what this island has (Paul, 2026-12-04); one already built here stays listed
+    const habitats = HABITATS.filter((h) => g.habitatHere(h.id) || g.save.habitats.includes(h.id)).map((h) => {
       const built = g.save.habitats.includes(h.id)
       const can = g.save.starPieces >= h.stars && g.save.shells >= h.shells
       const hrs = HABITAT_HOURS[h.id]
       const act = built ? `<span class="hint">Built</span>` : !g.hoursOk(hrs) ? `<span class="hint">At ${hrs} h</span>` : `<button class="px-btn small${can ? ' primary' : ''}" data-habitat="${h.id}" ${!can || locked ? 'disabled' : ''}>${star}${h.stars} ${shell}${h.shells}</button>`
       return `<div class="decor-row"><div class="mon-main"><p>${h.name}</p><p class="hint">${h.types.map((t) => t[0].toUpperCase() + t.slice(1)).join(', ')} types</p></div><div class="row-actions row">${act}</div></div>`
     }).join('')
+    // Lures (Paul, 2026-12-04): what each one draws reads on the row as type badges, not as a
+    // tooltip nobody on a touch screen ever sees
     const food = FOODS.map((f) => {
       const have = g.save.foods[f.id] ?? 0
-      return `<div class="decor-row tight" title="Draws ${f.types.join(', ')} types"><span class="shop-ico">${icon(f.id)}</span><div class="mon-main"><p>${f.name} <span class="hint">×${have}</span></p></div><div class="row-actions row"><button class="px-btn small" data-food="${f.id}" ${g.save.shells < f.price || locked ? 'disabled' : ''}>${shell}${f.price}</button><button class="px-btn small primary" data-bait="${f.id}" ${!have || locked || !!g.save.bait ? 'disabled' : ''}>Set out</button></div></div>`
+      const draws = f.types.map((t) => `<span class="type t-${t}">${t.toUpperCase()}</span>`).join('')
+      return `<div class="decor-row tight lure-row"><span class="shop-ico">${icon(f.id)}</span><div class="mon-main"><p>${f.name} <span class="hint">×${have}</span></p><p class="lure-types">${draws}</p></div><div class="row-actions row"><button class="px-btn small" data-food="${f.id}" ${g.save.shells < f.price || locked ? 'disabled' : ''}>${shell}${f.price}</button><button class="px-btn small primary" data-bait="${f.id}" ${!have || locked || !!g.save.bait ? 'disabled' : ''}>Put out</button></div></div>`
     }).join('')
+    const lureHead = !g.luresOpen
+      ? `<p class="row-title">Lures</p><p class="note">Lures open after ${LURE_HOURS} focused hours.</p>`
+      : `<p class="row-title">Lures</p><p class="act-why">Put one out before a session to draw its types. It stays on the island until the session ends.</p>${g.save.bait ? `<p class="note">${FOODS.find((f) => f.id === g.save.bait)?.name} is out now.</p>` : ''}`
     const shop = BALLS.map(
       (b) => `<div class="decor-row tight"><span class="shop-ico">${icon(b.id)}</span><div class="mon-main"><p>${b.name} <span class="hint">×${g.save.balls[b.id]}</span></p></div><div class="row-actions row"><button class="px-btn small${g.save.shells >= b.price ? ' primary' : ''}" data-ball="${b.id}:1" ${g.save.shells < b.price || locked ? 'disabled' : ''}>${icon('shoal-shell', 'ico-s')}${b.price}</button><button class="px-btn small" data-ball="${b.id}:5" ${g.save.shells < b.price * 5 || locked ? 'disabled' : ''}>×5</button></div></div>`,
     ).join('')
@@ -1629,7 +1657,7 @@ export class Hud {
       return `<div class="decor-row tight"><div class="mon-main"><p>${u.name}</p><p class="hint">${u.text}</p></div><div class="row-actions row">${act}</div></div>`
     }).join('')
     return `${wallet}<p class="row-title">Balls</p>${shop}
-      <p class="row-title">Food</p>${g.save.bait ? `<p class="note">${FOODS.find((f) => f.id === g.save.bait)?.name} is out until the session ends.</p>` : ''}${food}
+      ${lureHead}${g.luresOpen ? food : ''}
       <p class="row-title">Upgrades</p>${upgrades}`
   }
 
@@ -1652,9 +1680,13 @@ export class Hud {
         row('Star Pieces', `${r.stars}`, p.stars >= r.stars),
         ...(r.guardian ? [row(`Beat ${g.name(ISLANDS.find((i) => i.id === r.guardian)!.guardian.dex)}`, p.guardian ? 'Done' : 'Not yet', p.guardian)] : []),
       ].join('')
+      // what stands in the way: an island you have not sailed to, or the landmark before this one
+      const waitFor = !p.island
+        ? `Waits until you sail to ${ISLANDS.find((i) => i.id === r.island)!.name}`
+        : `After ${next ? landmarkName(next.id) : 'the one before it'}`
       const act = isNext
         ? `<button class="px-btn small${p.ready ? ' primary' : ''}" data-restore="${r.id}" ${!p.ready || locked ? 'disabled' : ''}>Restore</button>`
-        : `<span class="hint">After the ${RESTORE.indexOf(r) === 1 ? 'hut' : 'lighthouse'}</span>`
+        : `<span class="hint">${waitFor}</span>`
       return `<div class="landmark"><p class="row-title">${r.name}</p><div class="stat-rows">${rows}</div><p class="hint">${r.opens}</p><div class="row-actions row">${act}</div></div>`
     }).join('') + (g.save.island !== 'home' ? `<p class="hint">The landmarks are on Home Island.</p>` : `<p class="hint">Minutes focused with a friend count twice.</p>`)
   }
@@ -1893,8 +1925,8 @@ export class Hud {
         ['Box', 'Rests and does not grow.'],
         ['Day Care', `Two Pokémon there lay an egg every ${DAYCARE_EVERY} focused minutes.`],
         ['Jobs', 'A Pokémon with a job gets half the EXP. Stronger ones work faster.'],
-        ...JOBS.filter((j) => !j.needsIsland || j.needsIsland === g.save.island).map((j) => [j.name, jobLine(j.id, j.every)]),
-        ['Trips', `The shore takes 30 focused minutes and the far shore 90. ${DESTINATIONS.map((d) => `${d.name} opens at Lv${d.level} and takes ${d.minutes}.`).join(' ')} A traveller comes back with shells and finds. Tap it when it returns.`],
+        ...JOBS.filter((j) => g.reached(j.island) && (!j.needsIsland || j.needsIsland === g.save.island)).map((j) => [j.name, jobLine(j.id, j.every)]),
+        ['Trips', `The shore takes 30 focused minutes and the far shore 90. ${g.destinations.map((d) => `${d.name} opens at Lv${d.level} and takes ${d.minutes}.`).join(' ')} A traveller comes back with shells and finds. Tap it when it returns.`],
       ]
       const howHtml = `<p class="row-title">How things work</p>${how.map(([t, x]) => `<div class="guide-entry"><p>${t}</p><p class="hint">${x}</p></div>`).join('')}<p class="row-title">Tips</p>`
       return howHtml + known.map((t) => `<div class="guide-entry"><p class="row-title">${t.title}</p><p class="hint">${t.text}</p></div>`).join('') + (left ? `<p class="note">${left} more ${left === 1 ? 'entry unlocks' : 'entries unlock'} as you play.</p>` : '')

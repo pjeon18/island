@@ -51,13 +51,13 @@ export const GUIDE: Tip[] = [
   {
     id: 'jobs',
     title: 'Helpers and the berry bush',
-    text: 'Your Pokémon can work while you focus. A Water type tends the berry bush, a Ground or Rock type digs, and a Flying type keeps watch.',
+    text: 'Your Pokémon can work while you focus. A Water type tends the berry bush. More tasks open as you sail to new islands.',
     ready: (g) => g.save.mons.length > 3,
   },
   {
     id: 'trips',
     title: 'Trips',
-    text: 'You can send a Pokémon on a trip. It comes back with shells and finds, and sometimes an egg.',
+    text: 'You can send a Pokémon on a trip along the shore. It comes back with shells and finds, and sometimes an egg. Further places open as you sail on.',
     ready: (g) => g.save.mons.length > 3 && hours(g) >= 1,
   },
   {
@@ -69,19 +69,19 @@ export const GUIDE: Tip[] = [
   {
     id: 'habitats',
     title: 'Habitats and decorations',
-    text: 'Habitats and decorations bring new kinds of Pokémon. Build them in the Island menu.',
+    text: 'Habitats and decorations bring new kinds of Pokémon. Build them in the Island menu. Each island has its own habitats.',
     ready: (g) => g.save.habitats.length > 0,
   },
   {
     id: 'food',
-    title: 'Food',
-    text: 'Set out food before a session to draw certain types.',
-    ready: (g) => hours(g) >= 2,
+    title: 'Lures',
+    text: 'Put a lure out before a session and it draws its types while you focus. Each one in the Island shop says what it draws. It stays on the island until the session ends.',
+    ready: (g) => g.luresOpen,
   },
   {
     id: 'landmarks',
     title: 'Landmarks',
-    text: 'The storm wrecked the hut, the lighthouse and the old pier. Rebuilding each one opens something new.',
+    text: 'The storm wrecked the hut and the old pier. Rebuilding each one opens something new. The lighthouse waits until you have sailed on.',
     ready: (g) => g.save.island === 'home' && hours(g) >= 2,
   },
   {

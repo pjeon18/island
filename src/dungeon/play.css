@@ -16,7 +16,7 @@ html, body { margin: 0; height: 100%; background: #07080a; overflow: hidden; }
 .dg-hud > * { pointer-events: auto; }
 .dg-panel { background: var(--win); border: 2px solid var(--edge); border-radius: 3px; box-shadow: inset 0 0 0 1px var(--win), inset 0 0 0 3px var(--edge2), 0 2px 0 rgba(10,18,34,.45); }
 .dg-party { position: absolute; left: 6px; top: 6px; display: flex; flex-direction: column; gap: 4px; }
-.dg-mon { display: flex; align-items: center; gap: 6px; padding: 4px 6px 4px 4px; width: 132px; opacity: .72; }
+.dg-mon { display: flex; align-items: center; gap: 6px; padding: 4px 6px 4px 4px; width: 150px; opacity: .72; }
 .dg-mon.on { opacity: 1; box-shadow: inset 0 0 0 1px var(--win), inset 0 0 0 3px var(--gold), 0 2px 0 rgba(10,18,34,.45); }
 .dg-mon.out { opacity: .35; filter: grayscale(1); }
 .dg-mon img { width: 20px; height: 20px; image-rendering: pixelated; }
@@ -197,3 +197,18 @@ html, body { margin: 0; height: 100%; background: #07080a; overflow: hidden; }
 .dg-shop-it i { font-style: normal; color: var(--soft); min-width: 22px; text-align: right; }
 .dg-shell { width: 16px; height: 16px; image-rendering: pixelated; vertical-align: -4px; }
 .dg-shop-have { margin: 0; text-align: right; color: var(--soft); }
+
+/* The ready-up lobby (2026-12-04): who is in the room, their team and whether they are ready */
+.dg-lobby { display: flex; flex-direction: column; gap: 3px; }
+.dg-lp { display: flex; align-items: center; gap: 6px; padding: 3px 6px; border: 2px solid #c8d8ec; background: #fff; }
+.dg-lp.on { border-color: #c08a28; background: #fff6d8; }
+.dg-lp .nm { flex: none; min-width: 72px; }
+.dg-lp .tm { flex: 1; display: flex; align-items: center; gap: 2px; }
+.dg-lp .tm img { width: 20px; height: 20px; image-rendering: pixelated; }
+.dg-lp b { font-weight: 400; color: var(--soft); }
+.dg-lp.on b { color: #8a6418; }
+/* The team picker now lists every Pokémon you own, so it scrolls */
+.dg-faces-all { max-height: 168px; overflow-y: auto; align-content: flex-start; }
+/* The level beside each name in the party panel (Paul, 2026-12-04) */
+.dg-mon .nm p { display: flex; align-items: baseline; justify-content: space-between; gap: 5px; }
+.dg-mon .nm p em { font-style: normal; flex: none; color: #9fb4d0; }

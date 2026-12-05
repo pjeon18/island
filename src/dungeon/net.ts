@@ -23,13 +23,26 @@ export interface TeamMon {
   moves?: string[] // its four dungeon moves (src/moves.ts), chosen at the door (v3, 2026-12-01)
   exp?: number // its EXP into its level, so the host can show its level-ups (2026-12-01)
 }
-/** guest -> host: here is my team */
+/** guest -> host: here is my team. Repeats every 1.5 s, and again whenever the team or Ready changes. */
 export interface Hello {
   name: string
   team: TeamMon[]
   v: string // the build: different builds would quietly generate different floors
   charged: boolean // always true since Lantern charges were removed (2026-11-18); kept for older builds
   cid?: string // this browser, so a guest who reloads mid-run takes their Pokémon back (2026-12-01)
+  ready?: boolean // the ready-up lobby (2026-12-04): the run starts when everyone is ready
+}
+/** One player on the lobby screen (host -> guests, so everyone sees the same room). */
+export interface LobbyMon {
+  dex: number
+  level: number
+}
+export interface LobbyPlayer {
+  name: string
+  team: LobbyMon[]
+  ready: boolean
+  you?: boolean // filled in by the guest for its own row
+  host?: boolean
 }
 /** host -> guest: the run, and which actors are yours */
 export interface Start {
@@ -55,8 +68,12 @@ export interface Input {
 export type Snap = Record<string, unknown>
 /** host -> guest: things that happen once */
 export interface Event {
-  kind: 'floor' | 'chest' | 'end' | 'toast' | 'refuse' | 'freed' | 'exp' // refuse: text is 'full', 'version' or 'started'
+  // refuse: text is 'full', 'version' or 'started'. lobby: who is in the room and who is ready.
+  kind: 'floor' | 'chest' | 'end' | 'toast' | 'refuse' | 'freed' | 'exp' | 'lobby'
+  players?: LobbyPlayer[] // lobby
+  slot?: number // lobby: which row is the guest being told
   floor?: number
+  up?: boolean // floor: the host walked back up a staircase (2026-12-04)
   level?: number // floor: the deep floors' level, when the host goes deeper; freed: the Pokémon's level
   dex?: number // freed: the caged Pokémon, which joins each player's own island
   big?: boolean

@@ -291,6 +291,7 @@ export class Tour {
       this.x.hud.say({
         dex: GUIDE_DEX,
         text: 'Will you help me fix up the island? New friends might come to stay.',
+        must: true, // a tour step with a choice waits for it (Paul, 2026-12-04)
         actions: [
           { label: "I'll help", primary: true, run: () => {} },
           { label: 'Skip the tour', run: () => (skip = true) },

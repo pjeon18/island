@@ -246,6 +246,8 @@ body { -webkit-font-smoothing: none; }
 .compact-acts .act-label { margin: 0; padding-top: 6px; color: var(--fr-soft); }
 .compact-acts .row-actions { margin-top: 0; }
 .compact-acts .stone-row { grid-column: 2; }
+/* a reason under the buttons it explains (2026-12-04: level 100 does not eat berries) */
+.compact-acts .act-why { grid-column: 1 / -1; margin: 0; }
 
 .dex-grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 3px; margin: 4px 0; }
 .dex-cell { appearance: none; aspect-ratio: 1; padding: 0; border: 2px solid var(--fr-edge-2); background: var(--fr-tint); cursor: var(--cur-hand); display: grid; place-items: center; overflow: hidden; }
@@ -502,7 +504,7 @@ html:has(.float), body:has(.float) { background: transparent; }
 .ptile { position: relative; display: block; width: 22px; height: 22px; background: var(--fr-navy-2); }
 .ptile img { display: block; width: 20px; height: 20px; margin: 1px; image-rendering: pixelated; }
 .ptile > b { position: absolute; right: 1px; bottom: 2px; font: 8px/1 var(--px); color: #ffffff; text-shadow: 1px 0 0 #0e1628, -1px 0 0 #0e1628, 0 1px 0 #0e1628, 0 -1px 0 #0e1628; }
-.ptile > i { position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: #0e1628; }
+.ptile > i { position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: #0e1628; overflow: hidden; }
 .ptile > i > i { display: block; height: 100%; background: var(--fr-exp); transition: width .8s cubic-bezier(.2,.7,.2,1); }
 .ptile.shiny { box-shadow: inset 0 0 0 1px var(--fr-gold); }
 .hud-party.tiles:hover .ptile { transform: none; }
@@ -689,3 +691,7 @@ html:has(.float), body:has(.float) { background: transparent; }
 .mv-opt i { width: 10px; height: 10px; font-style: normal; text-align: center; line-height: 10px; border: 1px solid transparent; }
 .mv-opt.on i { background: #f8d030; color: #483010; border-color: #a06820; }
 .hud:not(.compact) .hud-summary:has(.mon-card.picking) { width: 256px; }
+
+/* Lures (2026-12-04): the types each one draws, on the row instead of a tooltip */
+.lure-row .mon-main { display: flex; flex-direction: column; gap: 3px; }
+.lure-types { margin: 0; display: flex; flex-wrap: wrap; gap: 2px; }

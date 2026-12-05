@@ -122,7 +122,7 @@ export function habitatArt(id: Habitat): HabitatArt | null {
 }
 
 const BAIT_COLORS: Record<string, string> = { honey: '#f8c030', 'cheri-berry': '#e83838', 'pecha-berry': '#f8a0c0', 'chesto-berry': '#5a5ab8' }
-/** The dish of food you set out, as a tiny flat sprite. */
+/** The lure dish on the island while one is out, as a tiny flat sprite. */
 export function baitArt(food: string) {
   const p = new Pix(9, 5)
   const rim = PAL.stoneLight

@@ -4,6 +4,23 @@
 - Each piece was drawn alone on grass at 6x and in place on Home at 13:00 and 22:00 at 5x. The hut reads as a Pokémon Center (the Poké Ball sign needed a dark ring to read), its windows and door glow at night, the windmill's sails turn and read as cloth, the stone lantern's window glows, the doorway sits in the cliff, and the cave matches the other rocks after its tones were darkened once.
 - `npx tsc --noEmit` and `npm run build` pass. Not checked on Frost Isle, Ember Cove or the sky island, where the stone takes their colours.
 
+## Lures and the level 100 bar (2026-12-04)
+- A level 100 Pokémon with 9000 leftover EXP was written straight into the save. On load the EXP healed to 0, its tile bar read 100%, and the tile clips, so the bar stayed inside its 22 px square instead of running across the top of the screen.
+- The shop's Lures section shows each lure's types as badges, says what putting one out does, and names the one that is out. Putting out Honey disabled Put out on the rest, and `baitDrew` was true for a bug type and false for a fire type.
+- `npx tsc --noEmit` and `npm run build` pass.
+- **Not verified:** the "The lure drew it." line at the end of a real session, and how the 2-hour gate feels in a new game.
+
+## Dungeon and island round (2026-12-04)
+- **Co-op, two tabs.** The host changed its team with a guest connected: the guest was not kicked, its page never reloaded, and the host's party became its new two plus the guest's two. Both lobbies showed the same players and ready states, each labelling its own row "You". The guest readied, the host readied, and the run started by itself with all four. The guest reloaded mid-run: the host said "Your friend dropped out. Their Pokémon fight on with you until they rejoin.", then "Your friend is back." one second later, and the party stayed at four throughout. The guest came back steering its own Pokémon on the same floor with no error panel.
+- **A bug found while testing:** hellos arrive every 1.5 s and the host redrew its lobby on each one, which wiped any screen the host had open. It now redraws only on a real change and never over a picker.
+- **The team picker** offered all 147 Pokémon in the test save, strongest first, chosen pinned to the top, and Done rebuilt the party with no reload. The door reads the team fresh on every redraw.
+- **Solo run:** the health bar sits over the Pokémon you steer and turns amber at 42%; levels show in full in the party panel. R said "No Reviver Seeds left." with none, revived the fainted Cloyster at half health and spent one, then said "Nobody has fainted."
+- **Stairs both ways:** beat B1's seven enemies, went down, walked away from the arrival point and back, and was asked "Go back up to B1?". B1 came back with none of its enemies and no way up from floor 1, and standing on the down stairs on arrival did not send the party back down. Stepping away and returning went down again to a B2 with its enemies intact.
+- **Level 100:** the card reads "At its highest level." with Feed disabled and "A Pokémon at level 100 does not eat berries." under it; `feed()` returns false; a save with 4000 leftover EXP healed to 0 on reload.
+- **The Friend Island** ignores taps on the lighthouse, pier, hut and doorway spots. On Home the ruined lighthouse now says it will wait until you have sailed to Frost Isle.
+- `npx tsc --noEmit` and `npm run build` pass.
+- **Not verified:** a guest changing its team mid-lobby (the host's own path was tested), a real two-account room, Ember Cove's tasks in play, and how Home's three opening tasks pace in a real new game.
+
 ## Dungeon v3 (2026-12-01, docs/DUNGEON_V3.md)
 - **Fights and art** were built and checked by two helper agents; their notes and numbers are in `docs/DUNGEON_V3_FIGHTS.md` (autopilot runs, EXP, two-tab co-op) and `docs/DUNGEON_V3_ART.md` (before and after shots of every place).
 - **Floor generation:** 600 Pier Hollow floors had a pack on 72%, the shop on 33%, a switch on 31% and a talker on 57%; all six packs and all three talkers came up evenly. The stall is only placed where it cuts nothing off (a flood fill from the start with its tiles shut).

@@ -39,7 +39,7 @@ import { DungeonMap, Entity, Modifier, OUTDOOR, T, TILE, TrapKind, bakeMap, cage
 import { cageBox, drawBoulder, drawCageBack, drawCageFront, drawCageLock, drawDoor, drawGate, drawLiquidLife, drawStairs, drawSwitch, drawThingArt, drawTrapArt, flameFrame, leverArt, runItemIcon, shopRug, shopStall, shrineArt, slickTile, wetLayer } from './art'
 import { KECLEON, PACKS, SHOP, SHOP_LINES, SUN as SUN_K, TALK, direction } from './content'
 import { themeLight } from './map'
-import { type Event as NetEvent, type Hello, type Input, type Net, type Snap, type Start, type TeamMon, connectRoom, makeRoomCode } from './net'
+import { type Event as NetEvent, type Hello, type Input, type LobbyPlayer, type Net, type Snap, type Start, type TeamMon, connectRoom, makeRoomCode } from './net'
 // the outdoor explorations draw Flurmimon's pieces, so the atlas loads before any floor is baked
 await loadNature()
 
@@ -241,6 +241,7 @@ interface Actor {
   lunge: number // a melee attack's short lunge (drawn only)
   roam?: boolean // Restless: awake, but not chasing until someone comes near
   house?: boolean // one of a monster house's sleepers
+  eid?: string // the map entity it came from ("<floor>:<index>"), so a cleared floor stays cleared
   pack?: number // v3: one of a pack (they wake together)
   leader?: boolean // v3: the pack's leader (stronger, drops a chest)
   alt: number // which move of its kit a boss or miniboss uses next
@@ -343,6 +344,8 @@ interface Run {
   found: string[] // loot lines, for the end screen
   got?: Record<string, number> // what the run found for the island, by item id: the end screen's pictures (2026-12-01)
   opened?: string[] // pots and chests already opened (Thing.key)
+  beaten?: string[] // enemies already defeated, by floor and entity ("2:7"): a floor you walk back
+  // up to is as you left it, so going back is never a way to farm EXP (2026-12-04)
   brought?: number // island berries brought in (Start over keeps them)
   deep?: number // a cleared run's special Pokémon, waiting for its one throw
   deepLevel?: number // the deep floors' level (the strongest party Pokémon's level minus 5)
@@ -446,6 +449,8 @@ interface Guest {
   lead: number // the actor id the guest steers right now
   charged: boolean
   cid?: string // their browser (Hello.cid), to find them again after a reload
+  ready: boolean // the ready-up lobby (2026-12-04)
+  name: string
 }
 /** This browser's id for co-op, kept across reloads. */
 const coopId = (() => {
@@ -470,6 +475,12 @@ const guestMons = new Map<number, string>() // guest: your actor id → its id i
 let guestActs: string[] = [] // guest: button presses to send
 let heardAt = performance.now() // co-op: the last message from the other player (a closed tab can take a while to report)
 let hostPeer = '' // guest: the host's peer id (only the host leaving ends the run)
+// Losing the connection must never end a run (Paul, 2026-12-04: "You should be able to rejoin if you
+// get randomly kicked out"). A quiet line is treated as a hiccup first: we keep saying hello, and the
+// panel only comes up once it has been quiet a long time. Either way Rejoin is always offered.
+const QUIET_SOFT = 8000 // start calling out again
+const QUIET_HARD = 25000 // say so on screen
+const GUEST_QUIET = 25000 // host: a guest this quiet fights on as AI until they come back
 let starting = false // host or solo: Enter was pressed (a late join must not reopen the lobby)
 let menuOpen = false // co-op: Esc opens a menu that doesn't stop the game
 const isMine = (a: Actor) => (mode === 'host' ? hostTeam.includes(a) : mode === 'guest' ? mine.has(a.id) : true)
@@ -1073,6 +1084,8 @@ function faint(a: Actor) {
   if (a.side === 'foe') {
     dropWarnings(a) // a fainted enemy's wind-up never lands
     award(a)
+    // it stays beaten if you walk back up to this floor later (2026-12-04)
+    if (a.eid && !(run.beaten ??= []).includes(a.eid)) run.beaten.push(a.eid)
   }
   if (a.side === 'you') {
     // a Reviver Seed brings them straight back
@@ -2051,6 +2064,29 @@ function useBerry() {
   hudKey = ''
   saveRun()
 }
+/**
+ * R: a Reviver Seed on a fainted team member, nearest first. A seed still wakes one by itself when
+ * it faints; this is for one that went down before you had a seed (Paul, 2026-12-04: seeds looked
+ * unusable, because they were the only run item with no key).
+ */
+function useSeed(me: Actor) {
+  if (run.items.seed <= 0) return toast('No Reviver Seeds left.')
+  const down = party
+    .filter((p) => p.dead && (mode === 'solo' || isMine(p) || !p.owner))
+    .sort((a, b) => dist(me, a) - dist(me, b))[0]
+  if (!down) return toast('Nobody has fainted.')
+  run.items.seed--
+  down.dead = false
+  down.fade = 0
+  down.hp = Math.round(down.maxHp * 0.5)
+  const spot = openNear(me.x, me.y)
+  down.x = spot.x
+  down.y = spot.y
+  pops.push({ x: down.x, y: down.y - 30, text: 'Reviver Seed', t: 0, col: '#a8f0a8' })
+  sfx('coin')
+  hudKey = ''
+  saveRun()
+}
 function useElixir() {
   if (run.items.elixir <= 0) return toast('No Elixirs left.')
   run.items.elixir--
@@ -2304,6 +2340,48 @@ function floorLifeItems(items: { y: number; draw: () => void }[], cx: number, cy
 }
 
 // ---------- update ----------
+/**
+ * The way back up (Paul, 2026-12-04: "You should be able to return to a previous floor ... the
+ * stairs should not disappear after you leave"). The spot you arrived on is a staircase up, from B2
+ * down. You have to step away from it first, so arriving never sends you straight back, and it asks
+ * before it takes you. Enemies you beat stay beaten (`Run.beaten`), so this is not an EXP farm. The
+ * host alone decides it, like the stairs down.
+ */
+let upAt: { x: number; y: number } | null = null
+let leftUp = false
+let leftDown = true // you must step away from a staircase before it works, in both directions
+function upCheck() {
+  if (!upAt || mode === 'guest' || state !== 'play' || stepping || hud.querySelector('.dg-msg')) return
+  const me = party[lead]
+  if (!me) return
+  const d = Math.hypot(me.x - upAt.x, me.y - upAt.y)
+  if (d > 44) leftUp = true
+  if (!leftUp || d > 13) return
+  leftUp = false
+  const paused = mode === 'solo'
+  if (paused) state = 'paused'
+  message(`<p>Go back up to ${floorLabel(run.floor - 1)}?</p><p class="dg-dim">It is as you left it.</p>`, [
+    { label: 'Go up', gold: true, run: () => void upstairs() },
+    { label: 'Stay', run: () => (state = 'play') },
+  ])
+}
+/** Back up one floor, to the stairs you came down. */
+async function upstairs() {
+  if (stepping || run.floor <= 1) return (state = 'play')
+  stepping = true
+  state = 'busy'
+  run.floor--
+  saveRun()
+  if (mode === 'host' && guests.size) net?.sendEvent({ kind: 'floor', floor: run.floor, level: run.deepLevel, up: true })
+  view.style.transition = 'opacity .35s ease'
+  view.style.opacity = '0'
+  await new Promise((r) => setTimeout(r, 380))
+  if (!(await loadSafely(run.floor, true))) return
+  view.style.opacity = '1'
+  titleCard(run.floor)
+  state = 'play'
+  stepping = false
+}
 /** A coast floor's boat: walk away from it, then back, and it offers to row you home (2026-11-18). */
 let leftDock = false
 function dockCheck() {
@@ -2323,6 +2401,7 @@ function dockCheck() {
 function update(dt: number) {
   showHints()
   dockCheck()
+  upCheck()
   // a held move key uses its move each time it comes back
   const held = party[lead]
   if (state === 'play' && held && !held.dead) for (let i = 0; i < 4; i++) if (keys.has(String(i + 1)) && held.mcd[i] <= 0 && held.gcd <= 0) useMove(held, i, null, true)
@@ -2567,7 +2646,8 @@ function update(dt: number) {
   pops = pops.filter((p) => (p.t += dt) < 1.1)
   // stairs down (once the miniboss is down), or the exit (once the boss is down)
   const guarded = foes.some((f) => f.mini && !f.dead)
-  if (exit && [me, ...guestLeads].some((l) => !l.dead && dist(l, exit!) < 12)) {
+  if (exit && [me, ...guestLeads].some((l) => !l.dead && dist(l, exit!) > 44)) leftDown = true
+  if (exit && leftDown && [me, ...guestLeads].some((l) => !l.dead && dist(l, exit!) < 12)) {
     if (map === hand) {
       if (bossDown) end(true)
     } else if (sealedNow()) {
@@ -2749,7 +2829,7 @@ function arrival(n: number, extra = '') {
   const mod = map.modifier ? ` ${MOD_LINE[map.modifier]}` : ''
   return `${hand.name} B${n}.${extra}${mod}`
 }
-async function loadFloor(n: number) {
+async function loadFloor(n: number, atExit = false) {
   map = floorMap(n)
   baked = bakeMap(map)
   field = new Int16Array(0)
@@ -2759,9 +2839,15 @@ async function loadFloor(n: number) {
   if (map.entities.some((e) => e.kind === 'prison') && run.prisonDex) need.add(run.prisonDex)
   await Promise.all([...need].filter((d) => !species.has(d)).map(async (d) => species.set(d, await loadSpecies(manifest, String(d).padStart(4, '0')))))
   const start = map.entities.find((e) => e.kind === 'start') ?? { x: 2, y: 2 }
+  // the stairs you came down are the way back up; coming up, you step out of the stairs below
+  const exitE = map.entities.find((e) => e.kind === 'exit' || e.kind === 'stairs')
+  const arrive = atExit && exitE ? { x: exitE.x, y: exitE.y } : start
+  upAt = n > 1 ? { x: start.x * TILE + 8, y: start.y * TILE + 10 } : null
+  leftUp = atExit
+  leftDown = !atExit
   party.forEach((p, i) => {
     // up to eight in co-op: two rows, each spot moved onto open ground
-    const spot = openNear(start.x * TILE + 8 + ((i % 4) - 1.5) * 12, start.y * TILE + 10 + Math.floor(i / 4) * 10)
+    const spot = openNear(arrive.x * TILE + 8 + ((i % 4) - 1.5) * 12, arrive.y * TILE + 10 + Math.floor(i / 4) * 10)
     p.x = spot.x
     p.y = spot.y
     p.sleep = 0
@@ -2779,7 +2865,15 @@ async function loadFloor(n: number) {
     }
     return a
   }
-  foes = map.entities.filter((e) => (e.kind === 'enemy' || e.kind === 'boss' || e.kind === 'miniboss') && e.dex && species.get(e.dex)).map(mk)
+  const beaten = new Set(run.beaten ?? [])
+  foes = map.entities
+    .map((e, i) => ({ e, i }))
+    .filter(({ e, i }) => (e.kind === 'enemy' || e.kind === 'boss' || e.kind === 'miniboss') && e.dex && species.get(e.dex) && !beaten.has(`${n}:${i}`))
+    .map(({ e, i }) => {
+      const a = mk(e)
+      a.eid = `${n}:${i}`
+      return a
+    })
   // a monster house's sleepers; Restless: everything is up and about
   for (const f of foes) {
     if (map.special?.kind === 'house' && !f.boss && !f.mini && insideRoom(f)) f.house = true
@@ -2836,9 +2930,9 @@ function bossFloorPots(start: { x: number; y: number }, salt = 0) {
   return out
 }
 /** Load a floor; if it fails, say so instead of freezing (the run is saved at the stairs). */
-async function loadSafely(n: number) {
+async function loadSafely(n: number, atExit = false) {
   try {
-    await loadFloor(n)
+    await loadFloor(n, atExit)
     return true
   } catch (err) {
     console.error(err)
@@ -2894,10 +2988,12 @@ function loadSp(dex: number) {
   void loadSpecies(manifest, String(dex).padStart(4, '0')).then((sp) => species.set(dex, sp))
 }
 /** The guest builds the same floor from the shared seed; the host's snapshots fill it. */
-async function guestFloor(n: number) {
+async function guestFloor(n: number, atExit = false) {
   run.floor = n
   map = floorMap(n)
   baked = bakeMap(map)
+  upAt = null // only the host decides the stairs
+  leftUp = atExit
   const need = new Set<number>(map.entities.filter((e) => e.dex).map((e) => e.dex!))
   await Promise.all([...need].filter((d) => !species.has(d)).map(async (d) => species.set(d, await loadSpecies(manifest, String(d).padStart(4, '0')))))
   const ex = map.entities.find((e) => e.kind === 'exit' || e.kind === 'stairs')
@@ -3187,6 +3283,42 @@ function drawActor(g: CanvasRenderingContext2D, a: Actor, cx: number, cy: number
   g.globalAlpha = 1
   return { anim, f }
 }
+/**
+ * A health bar over the head of the Pokémon you steer (Paul, 2026-12-04: "easy to know how much
+ * health your pokemon that you are using has"). Only yours has one, so the floor stays calm: 22 px
+ * wide, ringed in its own darkest tone, green to amber to red, with a pale sliver of the damage
+ * just taken that drains away.
+ */
+const HP_TONES: [string, string, string][] = [
+  ['#1c4a18', '#3f9c34', '#8ce06a'], // healthy
+  ['#5a4408', '#d8a018', '#ffe070'], // hurt
+  ['#5a1410', '#d03028', '#ff8878'], // low
+]
+let ghostHp = 1 // the pale sliver behind the bar, easing down toward the real value
+function drawLeadHealth(g: CanvasRenderingContext2D, cx: number, cy: number) {
+  const me = ownLead()
+  if (!me || me.dead || state === 'intro') return
+  const k = Math.max(0, Math.min(1, me.hp / me.maxHp))
+  ghostHp = k > ghostHp ? k : Math.max(k, ghostHp - 0.012)
+  const W = 22
+  const H = 3
+  // just above the sprite's head, clamped so it never leaves the view
+  const x = Math.round(me.x - cx - W / 2)
+  const y = Math.max(2, Math.round(me.y - cy - Math.min(34, me.sp.anims.Idle.ay + 4)))
+  const tone = HP_TONES[k > 0.5 ? 0 : k > 0.2 ? 1 : 2]
+  g.fillStyle = 'rgba(12,16,24,0.55)'
+  g.fillRect(x - 1, y - 1, W + 2, H + 2)
+  g.fillStyle = tone[0]
+  g.fillRect(x, y, W, H)
+  if (ghostHp > k) {
+    g.fillStyle = 'rgba(255,245,230,0.6)'
+    g.fillRect(x, y, Math.round(W * ghostHp), H)
+  }
+  g.fillStyle = tone[1]
+  g.fillRect(x, y, Math.round(W * k), H)
+  g.fillStyle = tone[2]
+  g.fillRect(x, y, Math.round(W * k), 1)
+}
 // sprite rows: 0 down, 1 down-right, 2 right … 7 down-left
 const DIRV: [number, number][] = [[0, 1], [0.7, 0.7], [1, 0], [0.7, -0.7], [0, -1], [-0.7, -0.7], [-1, 0], [-0.7, 0.7]]
 /**
@@ -3393,6 +3525,16 @@ function render() {
   if (exit) drawStairs(fg, Math.round(exit.x - cx), Math.round(exit.y - cy), exitOpen, map.theme)
   // sealed stairs (v3): a stone slab lies over them until the switch is pressed
   if (exit && sealedNow()) drawDoor(fg, Math.round(exit.x - cx - 8), Math.round(exit.y - cy - 8), 16, map.theme)
+  // the way back up (2026-12-04): the same stone stairwell, marked with a gold chevron pointing up
+  if (upAt) {
+    const ux = Math.round(upAt.x - cx)
+    const uy = Math.round(upAt.y - cy)
+    drawStairs(fg, ux, uy - 2, true, map.theme)
+    fg.fillStyle = '#c08a28'
+    for (let r = 0; r < 4; r++) fg.fillRect(ux - r, uy - 14 + r, 1, 1), fg.fillRect(ux + r, uy - 14 + r, 1, 1)
+    fg.fillStyle = '#f8d060'
+    for (let r = 0; r < 4; r++) fg.fillRect(ux - r, uy - 15 + r, 1, 1), fg.fillRect(ux + r, uy - 15 + r, 1, 1)
+  }
   // Kecleon's rug lies on the floor in front of the stall
   if (shop) fg.drawImage(shopRug(5, 3), (shop.tx - 2) * TILE - cx, (shop.ty + 1) * TILE - cy)
   // traps and things are lit like the floor, so in the dark you only see them near light
@@ -3434,6 +3576,7 @@ function render() {
     })
   }
   for (const it of items.sort((a, b) => a.y - b.y)) it.draw()
+  drawLeadHealth(fg, cx, cy)
   for (const s of shots) {
     fg.fillStyle = COL[s.type] ?? '#fff'
     fg.fillRect(Math.round(s.x - cx - 2), Math.round(s.y - cy - 2), 4, 4)
@@ -3732,13 +3875,13 @@ function renderHud() {
   const boss = foes.find((f) => f.boss || (f.mini && f.awake && !f.dead))
   const it = run.items
   syncMoves(me)
-  const key = party.map((p) => `${Math.round(p.hp)}:${p.dead}`).join() + `|${lead}|${boss?.hp}:${boss?.awake}|${it.oran}${it.sitrus}${it.seed}${it.elixir}|${run.floor}|${party.length}|${hasKey}`
+  const key = party.map((p) => `${Math.round(p.hp)}:${p.dead}:${p.level}`).join() + `|${lead}|${boss?.hp}:${boss?.awake}|${it.oran}${it.sitrus}${it.seed}${it.elixir}|${run.floor}|${party.length}|${hasKey}`
   if (key === hudKey) return
   hudKey = key
   // the party, then a small Tab key when there is someone to switch to (2026-11-18, Paul)
   hud.querySelector('.dg-party')!.innerHTML =
     party
-      .map((p, i) => `<div class="dg-panel dg-mon${i === lead ? ' on' : ''}${p.dead ? ' out' : ''}"><img src="${portrait(p.dex)}" alt="" /><div class="nm"><p>${p.name}</p><span class="hp"><i class="${hpClass(p.hp / p.maxHp)}" style="width:${(p.hp / p.maxHp) * 100}%"></i></span></div></div>`)
+      .map((p, i) => `<div class="dg-panel dg-mon${i === lead ? ' on' : ''}${p.dead ? ' out' : ''}"><img src="${portrait(p.dex)}" alt="" /><div class="nm"><p>${p.name} <em>Lv${p.level}</em></p><span class="hp"><i class="${hpClass(p.hp / p.maxHp)}" style="width:${(p.hp / p.maxHp) * 100}%"></i></span></div></div>`)
       .join('') + (party.filter((p) => !p.dead && isMine(p)).length > 1 ? '<span class="dg-tab" aria-label="Tab switches who you steer">Tab</span>' : '')
   const bossEl = hud.querySelector<HTMLElement>('.dg-boss')!
   bossEl.hidden = !boss || !boss.awake || boss.dead
@@ -3747,7 +3890,7 @@ function renderHud() {
   hud.querySelector('.dg-floor')!.innerHTML = `<p>${isExplore() ? (map === hand ? 'The heart' : `Clearing ${run.floor}`) : map === hand ? 'Boss floor' : `B${run.floor}`}</p>${mod}`
   // the cage's key, while the room holds it (it never leaves this floor)
   const keyRow = hasKey ? `<p class="dg-key">${KEY_ICON}Cage key</p>` : ''
-  hud.querySelector('.dg-items')!.innerHTML = `<p><b>Q</b> Berries ${it.oran}${it.sitrus ? ` +${it.sitrus}` : ''}</p><p><b>E</b> Elixirs ${it.elixir}</p><p class="dg-dim">Seeds ${it.seed}</p>${keyRow}`
+  hud.querySelector('.dg-items')!.innerHTML = `<p><b>Q</b> Berries ${it.oran}${it.sitrus ? ` +${it.sitrus}` : ''}</p><p><b>E</b> Elixirs ${it.elixir}</p><p><b>R</b> Seeds ${it.seed}</p>${keyRow}`
 }
 /**
  * The move strip (v3): the four moves of the Pokémon you steer, each a button you can click as
@@ -4200,7 +4343,7 @@ addEventListener('keydown', (e) => {
     // F at Kecleon's shop or beside a talker is answered here; anything else goes to the host
     const gme = actors.get(guestLeadId)
     if (k === 'f' && !e.repeat && gme && useHere(gme)) return
-    if (['1', '2', '3', '4', 'q', 'e', 'f'].includes(k) && !e.repeat) guestActs.push(k)
+    if (['1', '2', '3', '4', 'q', 'e', 'f', 'r'].includes(k) && !e.repeat) guestActs.push(k)
     // a jab with nobody in reach: its button flashes here at once (the host shows the note)
     const jab = me.moves[Number(k) - 1]
     if (jab?.shape === 'jab' && !e.repeat && !inReach(me, REACH[jab.reach], 2)) {
@@ -4221,6 +4364,7 @@ function act(me: Actor, k: string) {
   }
   if (k === 'q') useBerry()
   if (k === 'e') useElixir()
+  if (k === 'r') useSeed(me)
   if (k === 'f' && !useHere(me)) pray(me)
   // a guest bought something at Kecleon's shop with its own shells: the run's items are here
   if (k.startsWith('buy:')) {
@@ -4282,12 +4426,40 @@ function switchGuestLead() {
 
 // ---------- boot ----------
 /** Your three strongest residents on this island go in (strongest leads). */
+/**
+ * Everyone who can go in (Paul, 2026-12-04: "you should be able to pick your Pokémon for a dungeon
+ * from your entire list of Pokémon not just your party"), so a dungeon invite accepted on another
+ * island still offers your strongest. Only a Pokémon away on a trip stays behind.
+ */
+function canGo() {
+  return game.save.mons.filter((m) => game.roleOf(m.id) !== 'expedition')
+}
 function pickParty() {
   // the team you chose at the door (Paul, 2026-12-01: "be able to choose the Pokémon you bring"),
   // topped up with the strongest; the first leads
-  const chosen = chosenTeam().map((id) => game.party.find((m) => m.id === id)).filter((m): m is (typeof game.party)[number] => !!m)
-  const rest = [...game.party].filter((m) => !chosen.includes(m)).sort((a, b) => b.level - a.level)
+  const all = canGo()
+  const chosen = chosenTeam().map((id) => all.find((m) => m.id === id)).filter((m): m is (typeof all)[number] => !!m)
+  const rest = all.filter((m) => !chosen.includes(m)).sort((a, b) => b.level - a.level)
   return [...chosen, ...rest].slice(0, 3)
+}
+/**
+ * Set by whichever lobby is up, so Done in the team or moves picker rebuilds that side in place.
+ * Before 2026-12-04 both pickers called `location.reload()`, which dropped the WebRTC room: the host
+ * changing its team kicked every guest out with "The host left and the run ended", and a guest
+ * changing theirs left its Pokémon behind on the host.
+ */
+let onTeamChanged: (() => void) | null = null
+/** True while the team or moves picker is up: a lobby must not redraw over it. */
+let pickerOpen = false
+/** The local player's own Pokémon as actors, from the team chosen at the door. */
+async function rebuildOwnTeam(max: number) {
+  const team = pickParty().slice(0, max)
+  await Promise.all(team.map(async (m) => species.set(m.dex, species.get(m.dex) ?? (await loadSpecies(manifest, String(m.dex).padStart(4, '0'))))))
+  return team.map((m) => {
+    const a = makeActor('you', m.dex, m.level, species.get(m.dex)!, game.species(m.dex)?.types ?? ['normal'], game.name(m), 0, 0, false, false, m.moves)
+    a.monId = m.id
+    return a
+  })
 }
 const TEAM_KEY = 'island-dungeon-team'
 function chosenTeam(): string[] {
@@ -4299,29 +4471,47 @@ function chosenTeam(): string[] {
   }
 }
 /**
- * Choose who goes in: this island's residents as faces, tapped in order (the first leads), up to
- * three alone or two with friends. The page reloads with them (a hosted room comes back by itself).
+ * Choose who goes in: every Pokémon you own as faces, strongest first, tapped in order (the first
+ * leads), up to three alone or two with friends. Done never reloads the page (2026-12-04: a reload
+ * in a room dropped the connection and kicked everyone out); `back` is called with the new team
+ * so the caller rebuilds its own side.
  */
 function teamPicker(max: number, back: () => void) {
+  pickerOpen = true
+  const done = () => {
+    pickerOpen = false
+    back()
+  }
   let pick = pickParty()
     .slice(0, max)
     .map((m) => m.id)
+  const all = canGo().sort((a, b) => b.level - a.level || a.dex - b.dex)
   const draw = () => {
     hud.querySelectorAll('.dg-msg').forEach((m) => m.remove())
-    const faces = game.party
+    // the chosen come first, so the ones going in are always in view at the top
+    const sorted = [...all].sort((a, b) => {
+      const ai = pick.indexOf(a.id)
+      const bi = pick.indexOf(b.id)
+      return (ai < 0 ? 99 : ai) - (bi < 0 ? 99 : bi)
+    })
+    const faces = sorted
       .map((m) => {
         const n = pick.indexOf(m.id)
-        return `<button class="dg-face${n >= 0 ? ' on' : ''}" data-tm="${m.id}" aria-pressed="${n >= 0}"><img src="${portrait(m.dex)}" alt="" /><span>Lv${m.level}</span>${n >= 0 ? `<i>${n + 1}</i>` : ''}</button>`
+        return `<button class="dg-face${n >= 0 ? ' on' : ''}" data-tm="${m.id}" aria-pressed="${n >= 0}" title="${game.name(m)} Lv${m.level}"><img src="${portrait(m.dex)}" alt="" /><span>Lv${m.level}</span>${n >= 0 ? `<i>${n + 1}</i>` : ''}</button>`
       })
       .join('')
-    message(`<p>Who goes in?</p><p class="dg-dim">Tap up to ${max === 3 ? 'three' : 'two'}. The first one leads.</p><div class="dg-faces">${faces}</div>`, [
-      { label: 'Done', gold: true, run: () => {
-        try {
-          localStorage.setItem(TEAM_KEY, JSON.stringify(pick))
-        } catch {}
-        location.reload()
-      } },
-      { label: 'Back', run: back },
+    message(`<p>Who goes in?</p><p class="dg-dim">Tap up to ${max === 3 ? 'three' : 'two'}. The first one leads.</p><div class="dg-faces dg-faces-all">${faces}</div>`, [
+      {
+        label: 'Done',
+        gold: true,
+        run: () => {
+          try {
+            localStorage.setItem(TEAM_KEY, JSON.stringify(pick))
+          } catch {}
+          done()
+        },
+      },
+      { label: 'Back', run: done },
     ])
     hud.querySelectorAll<HTMLElement>('[data-tm]').forEach((b) => {
       b.onclick = (e) => {
@@ -4334,6 +4524,16 @@ function teamPicker(max: number, back: () => void) {
     })
   }
   draw()
+}
+/** The room's players, their teams and who is ready (2026-12-04): the same list on both screens. */
+function lobbyList(players: LobbyPlayer[]) {
+  const rows = players
+    .map((p) => {
+      const faces = p.team.length ? p.team.map((m) => `<img src="${portrait(m.dex)}" alt="" title="Lv${m.level}" />`).join('') : '<span class="dg-dim">choosing</span>'
+      return `<div class="dg-lp${p.ready ? ' on' : ''}"><span class="nm">${p.name}</span><span class="tm">${faces}</span><b>${p.ready ? 'Ready' : 'Not ready'}</b></div>`
+    })
+    .join('')
+  return `<div class="dg-lobby">${rows}</div>`
 }
 /** The team row at the door: faces in order, and Change. Then the Moves row (v3). */
 const teamRow = (team: { dex: number; level: number }[]) =>
@@ -4358,6 +4558,11 @@ const typeStyle = (t: string) => `--tb:${TYPE_BADGE[t]?.[0] ?? '#a8a878'};--te:$
  * own types show at the bottom, to help pick moves they are weak to.
  */
 function movesPicker(max: number, back: () => void) {
+  pickerOpen = true
+  const done = () => {
+    pickerOpen = false
+    back()
+  }
   const team = pickParty().slice(0, max)
   let who = 0
   let note = ''
@@ -4402,7 +4607,7 @@ function movesPicker(max: number, back: () => void) {
     const empty = mine.filter((x) => !x).length
     message(
       `<div class="dg-mv-top"><p>${game.name(m)} <span class="dg-dim">Lv${m.level}</span></p>${team.length > 1 ? faces : ''}</div><p class="dg-dim">${note || (empty ? `Tap ${empty === 1 ? 'a move' : `${empty} moves`} to use in its place.` : 'It uses the numbered four. Tap one to drop it.')}</p><div class="dg-mvs">${list}</div>${hereRow}`,
-      [{ label: 'Done', gold: true, run: back }],
+      [{ label: 'Done', gold: true, run: done }],
     )
     note = ''
     const panel = [...hud.querySelectorAll<HTMLElement>('.dg-msg')].pop()
@@ -4546,7 +4751,7 @@ async function boot() {
       `<span class="dg-seg"><button class="dg-btn${on ? ' on' : ''}" data-${attr}="1">Yes</button><button class="dg-btn${on ? '' : ' on'}" data-${attr}="0">No</button></span>`
     const row = (label: string, value: string) => `<div class="dg-kv"><span>${label}</span><b>${value}</b></div>`
     const firstVisit = !latest().tips?.includes('tab:dungeon')
-    const intro = `<p>${hand.name}</p><div class="dg-kvs">${row(isExplore() ? 'Clearings' : 'Floors', test ? '1, a test' : isExplore() ? '3, then the heart of it' : `3, then ${boss ? `${game.name(boss.dex!)} Lv${boss.level}` : 'the deepest'}`)}${row('Levels', `${Math.min(...lv) - 6} to ${Math.max(...lv)}`)}${sunny() ? row('Weather', `Sunny for ${Math.max(1, Math.round((sunUntil - Date.now()) / 60000))} min`) : ''}${teamRow(mode === 'host' && guests.size ? team.slice(0, 2) : team)}${berries ? row(`Bring ${berries} Oran Berr${berries === 1 ? 'y' : 'ies'}`, yesNo('bring', bring)) : ''}</div>${
+    const intro = `<p>${hand.name}</p><div class="dg-kvs">${row(isExplore() ? 'Clearings' : 'Floors', test ? '1, a test' : isExplore() ? '3, then the heart of it' : `3, then ${boss ? `${game.name(boss.dex!)} Lv${boss.level}` : 'the deepest'}`)}${row('Levels', `${Math.min(...lv) - 6} to ${Math.max(...lv)}`)}${sunny() ? row('Weather', `Sunny for ${Math.max(1, Math.round((sunUntil - Date.now()) / 60000))} min`) : ''}${teamRow(pickParty().slice(0, mode === 'host' && guests.size ? 2 : 3))}${berries ? row(`Bring ${berries} Oran Berr${berries === 1 ? 'y' : 'ies'}`, yesNo('bring', bring)) : ''}</div>${
       // the first visit explains the run (2026-11-18, Paul: every window should be explained)
       firstVisit && !test
         ? '<p class="dg-dim">Your team goes in. Pots heal you on the way. Chests hold things to take home. The stairs heal everyone and save your place.</p>'
@@ -4582,16 +4787,26 @@ async function boot() {
     const enterButtons = [{ label: 'Enter', gold: true, run: enter }]
     // the switches flip in place; they never close the panel
     const wire = () => {
+      const per = mode === 'host' && guests.size ? 2 : 3
+      // the lobby rebuilds itself; alone, the door redraws with the new team
+      const after = () => {
+        if (onTeamChanged) return onTeamChanged()
+        void rebuildOwnTeam(3).then((p) => {
+          party = p
+          hudKey = ''
+          entrance(kept)
+        })
+      }
       hud.querySelectorAll<HTMLElement>('[data-team]').forEach((b) => {
         b.onclick = (e) => {
           e.stopPropagation()
-          teamPicker(mode === 'host' && guests.size ? 2 : 3, () => entrance(kept))
+          teamPicker(per, after)
         }
       })
       hud.querySelectorAll<HTMLElement>('[data-moves]').forEach((b) => {
         b.onclick = (e) => {
           e.stopPropagation()
-          movesPicker(mode === 'host' && guests.size ? 2 : 3, () => entrance(kept))
+          movesPicker(per, after)
         }
       })
       for (const [attr, set] of [['bring', (v: boolean) => (bring = v)]] as const)
@@ -4687,22 +4902,66 @@ function startMsg(id: string, g: Guest): Start {
  * (you bring three alone). Enemies are tougher for each Pokémon past three.
  */
 function hostLobby(id: string, intro: string, enterButtons: { label: string; gold?: boolean; run: () => void }[], wire: () => void) {
-  net = connectRoom(roomCode!)
+  // one room per page: entrance() can redraw the door many times, and a second join would make the
+  // guests watch peers come and go (2026-12-04)
+  net ??= connectRoom(roomCode!)
   hostTeam = [...party]
+  let hostReady = false
   const solo = () => (location.href = `${location.pathname}?id=${encodeURIComponent(id)}${gate ? `&gate=${gate}` : ''}`)
   const rebuild = () => {
     const per = guests.size === 0 ? 3 : 2
     party = [...hostTeam.slice(0, per), ...[...guests.values()].flatMap((g) => g.actors.slice(0, per))]
     hudKey = ''
   }
+  /** Everyone in the room, for the ready-up list on every screen. */
+  const roster = (): LobbyPlayer[] => [
+    { name: 'You', team: hostTeam.slice(0, guests.size ? 2 : 3).map((a) => ({ dex: a.dex, level: a.level })), ready: hostReady, host: true },
+    ...[...guests.values()].map((g) => ({ name: g.name, team: g.team.slice(0, 2).map((m) => ({ dex: m.dex, level: m.level })), ready: g.ready })),
+  ]
+  const tellLobby = () => {
+    if (!guests.size) return
+    const players = roster()
+    let i = 1
+    for (const peer of guests.keys()) net?.sendEvent({ kind: 'lobby', players, slot: i++ }, peer)
+  }
+  const allReady = () => hostReady && [...guests.values()].every((g) => g.ready)
+  // hellos repeat every 1.5 s; redrawing on each one wiped whatever screen the host had open
+  const sig = () => `${guests.size}|${hostReady}|${hostTeam.map((a) => `${a.dex}.${a.level}`)}|${[...guests.values()].map((g) => `${g.ready}:${g.team.map((m) => `${m.dex}.${m.level}`)}`).join('|')}`
+  let drawn = ''
+  const showIfNew = () => {
+    if (pickerOpen || sig() === drawn) return
+    show()
+  }
+  // changing your own team in the lobby rebuilds your actors in place and tells everyone
+  onTeamChanged = () => {
+    void (async () => {
+      hostTeam = await rebuildOwnTeam(guests.size ? 2 : 3)
+      hostReady = false
+      rebuild()
+      show()
+    })()
+  }
   const show = () => {
-    if (starting) return
+    if (starting || pickerOpen) return
+    drawn = sig()
     hud.querySelectorAll('.dg-msg').forEach((m) => m.remove())
-    const who = [...guests.values()].map((g) => g.team.map((m) => `${m.name} (Lv${m.level})`).join(' and '))
     const waiting = `<p class="dg-dim">Room <b class="dg-room">${roomCode}</b>. ${guests.size < MAX_GUESTS ? 'More friends can still join.' : 'The room is full.'}</p>`
     if (guests.size) {
-      message(`${intro}<p>${guests.size === 1 ? 'A friend' : `${guests.size} friends`} joined: ${who.join(', ')}.</p>${waiting}${inviteList()}`, [...enterButtons, { label: 'Back', run: home }])
+      // ready-up (Paul, 2026-12-04): everyone sets their team, then readies, and the run starts
+      const ready = allReady()
+      const btns = [
+        { label: hostReady ? 'Not ready' : 'Ready', gold: !hostReady, run: () => {
+          hostReady = !hostReady
+          show()
+          tellLobby()
+          if (allReady()) enterButtons[0].run()
+        } },
+        ...(ready ? enterButtons : []),
+        { label: 'Back', run: home },
+      ]
+      message(`${intro}${lobbyList(roster())}<p class="dg-dim">${ready ? 'Everyone is ready.' : 'The run starts once everyone is ready.'}</p>${waiting}${inviteList()}`, btns)
       wire()
+      tellLobby()
     } else
       message(`<p>Room <b class="dg-room">${roomCode}</b></p><p class="dg-dim">${invitees?.length ? 'Invite a friend below, or tell them' : 'Tell a friend'} to choose With a friend at a dungeon door, then Join a room, and type ${roomCode}.</p>${inviteList()}<p class="dg-dim">Waiting for them…</p>`, [
         { label: 'Play alone', run: solo },
@@ -4754,7 +5013,32 @@ function hostLobby(id: string, intro: string, enterButtons: { label: string; gol
   const startFor = (peer: string, g: Guest) =>
     net?.sendStart(startMsg(id, g), peer)
   net.onHello(async (h, peer) => {
-    if (guests.has(peer)) return net?.sendEvent({ kind: 'toast', text: 'joined' }, peer) // they're in: say so (hellos repeat)
+    const known = guests.get(peer)
+    if (known) {
+      // hellos repeat, and a guest sends a fresh one when it changes its team or readies up
+      known.heard = performance.now()
+      known.ready = !!h.ready
+      const changed = JSON.stringify(known.team.map((m) => [m.dex, m.level, m.moves])) !== JSON.stringify(h.team.slice(0, 2).map((m) => [m.dex, m.level, m.moves]))
+      net?.sendEvent({ kind: 'toast', text: 'joined' }, peer)
+      if (changed && state === 'intro' && !starting) {
+        known.team = h.team.slice(0, 2)
+        known.ready = !!h.ready
+        await Promise.all(known.team.map(async (m) => species.set(m.dex, species.get(m.dex) ?? (await loadSpecies(manifest, String(m.dex).padStart(4, '0'))))))
+        known.actors = known.team.map((m) => {
+          const a = makeActor('you', m.dex, m.level, species.get(m.dex)!, m.types, m.name, 0, 0, false, false, m.moves)
+          a.owner = peer
+          a.expNow = m.exp ?? 0
+          return a
+        })
+        known.lead = known.actors[0]?.id ?? -1
+        rebuild()
+      }
+      if (state === 'intro' && !starting) {
+        showIfNew()
+        if (allReady()) enterButtons[0].run()
+      }
+      return
+    }
     const running = run && (state === 'play' || state === 'paused' || state === 'busy')
     // a friend who reloaded mid-run (Paul, 2026-12-01: "didn't let her rejoin"): the same browser takes
     // its Pokémon back, wherever the run is
@@ -4778,7 +5062,7 @@ function hostLobby(id: string, intro: string, enterButtons: { label: string; gol
     // takes a newcomer too, beside your lead
     const refuse = h.v !== __BUILD__ ? 'version' : guests.size >= MAX_GUESTS ? 'full' : (starting || state !== 'intro') && !running ? 'started' : ''
     if (refuse) return net?.sendEvent({ kind: 'refuse', text: refuse }, peer)
-    const g: Guest = { team: h.team.slice(0, 2), actors: [], heard: performance.now(), lead: -1, charged: !!h.charged, cid: h.cid }
+    const g: Guest = { team: h.team.slice(0, 2), actors: [], heard: performance.now(), lead: -1, charged: !!h.charged, cid: h.cid, ready: !!h.ready, name: (h.name || 'Your friend').slice(0, 16).replace(/[<>&"]/g, '') }
     guests.set(peer, g)
     await Promise.all(g.team.map(async (m) => species.set(m.dex, species.get(m.dex) ?? (await loadSpecies(manifest, String(m.dex).padStart(4, '0'))))))
     if (!guests.has(peer) || (starting && !running)) {
@@ -4843,30 +5127,41 @@ function hostLobby(id: string, intro: string, enterButtons: { label: string; gol
       show()
     } else {
       gone.set(peer, g)
-      toast('A friend left. Their Pokémon fight on with you.')
+      toast('Your friend dropped out. Their Pokémon fight on with you until they rejoin.', false, 4200)
     }
   }
   net.onPeerLeave(guestLeft)
-  // nothing from a guest for 10 seconds during the run: they've gone
+  // a guest that has said nothing for a long while has really gone (a hiccup is not a reason to
+  // take their Pokémon away, 2026-12-04)
   setInterval(() => {
     if (state !== 'play') return
-    for (const [peer, g] of guests) if (performance.now() - g.heard > 10000) guestLeft(peer)
+    for (const [peer, g] of guests) if (performance.now() - g.heard > GUEST_QUIET) guestLeft(peer)
   }, 2000)
   show()
 }
 /** The guest: send our team, wait for the host to start, then play on their run. */
 async function bootGuest() {
   if (game.inSession) return message('<p>Finish your focus session first. Dungeons are for breaks.</p>', [{ label: 'Back to the island', gold: true, run: home }])
-  const team = pickParty().slice(0, 2)
+  let team = pickParty().slice(0, 2)
   await Promise.all(team.map(async (m) => species.set(m.dex, await loadSpecies(manifest, String(m.dex).padStart(4, '0')))))
   hud.innerHTML = `<div class="dg-party"></div><div class="dg-panel dg-boss" hidden></div><div class="dg-moves"></div><div class="dg-panel dg-toast"></div>
     <div class="dg-floor" hidden></div><div class="dg-panel dg-items"></div>`
   hud.prepend(mini)
   net = connectRoom(roomCode!)
   message(`<p>Room <b class="dg-room">${roomCode}</b></p><p class="dg-dim">Joining. You go in together when your friend starts.</p>`, [{ label: 'Back to the island', run: home }])
-  const hello: Hello = { name: 'friend', team: team.map((m): TeamMon => ({ dex: m.dex, level: m.level, name: game.name(m), types: game.species(m.dex)?.types ?? ['normal'], moves: m.moves, exp: m.exp })), v: __BUILD__, charged: true, cid: coopId }
-  net.sendHello(hello)
-  const timer = setInterval(() => net!.sendHello(hello), 1500)
+  let ready = false
+  let players: LobbyPlayer[] = []
+  const hello = (): Hello => ({
+    name: 'Your friend',
+    team: team.map((m): TeamMon => ({ dex: m.dex, level: m.level, name: game.name(m), types: game.species(m.dex)?.types ?? ['normal'], moves: m.moves, exp: m.exp })),
+    v: __BUILD__,
+    charged: true,
+    cid: coopId,
+    ready,
+  })
+  const sayHello = () => net?.sendHello(hello())
+  sayHello()
+  const timer = setInterval(sayHello, 1500)
   // no word from a host in 45 seconds: a wrong code, or the host has gone
   const giveUp = setTimeout(() => {
     if (run || state !== 'intro') return
@@ -4878,7 +5173,30 @@ async function bootGuest() {
     ])
   }, 45000)
   net.onStart(async (st: Start, peer) => {
-    if (run) return
+    // a second start means the host has us again after a hiccup: take our Pokémon back on its floor
+    if (run) {
+      if (st.seed !== run.seed) return
+      hostPeer = peer
+      heardAt = performance.now()
+      mine.clear()
+      for (const i of st.mine) mine.add(i)
+      st.mine.forEach((id, i) => guestMoves.set(id, st.moves?.[i] ?? team[i]?.moves ?? []))
+      st.mine.forEach((id, i) => team[i] && guestMons.set(id, team[i].id))
+      guestLeadId = st.mine[0] ?? guestLeadId
+      if (st.floor !== run.floor) {
+        run.floor = st.floor
+        state = 'busy'
+        try {
+          await guestFloor(st.floor)
+        } catch {
+          /* the next snapshot puts us right */
+        }
+      }
+      state = 'play'
+      hudKey = ''
+      backOn()
+      return
+    }
     clearInterval(timer)
     clearTimeout(giveUp)
     hostPeer = peer
@@ -4897,8 +5215,47 @@ async function bootGuest() {
     state = 'play'
     titleCard(st.floor)
   })
+  /** The waiting screen: who is in the room, your team, Ready, and Change. */
+  const showLobby = () => {
+    if (run || state !== 'intro') return
+    hud.querySelectorAll('.dg-msg').forEach((m) => m.remove())
+    const list = players.length ? lobbyList(players) : ''
+    message(
+      `<p>Room <b class="dg-room">${roomCode}</b></p>${list}<p class="dg-dim">${ready ? 'Waiting for your friend.' : 'Choose who comes with you, then press Ready.'}</p>${teamRow(team)}`,
+      [
+        { label: ready ? 'Not ready' : 'Ready', gold: !ready, run: () => {
+          ready = !ready
+          sayHello()
+          showLobby()
+        } },
+        { label: 'Back to the island', run: home },
+      ],
+    )
+    hud.querySelectorAll<HTMLElement>('[data-team]').forEach((b) => {
+      b.onclick = (ev) => {
+        ev.stopPropagation()
+        teamPicker(2, () => void afterPick())
+      }
+    })
+    hud.querySelectorAll<HTMLElement>('[data-moves]').forEach((b) => {
+      b.onclick = (ev) => {
+        ev.stopPropagation()
+        movesPicker(2, () => void afterPick())
+      }
+    })
+  }
+  // changing your team sends a fresh hello; the host swaps your Pokémon without anyone reloading
+  const afterPick = async () => {
+    team = pickParty().slice(0, 2)
+    await Promise.all(team.map(async (m) => species.set(m.dex, species.get(m.dex) ?? (await loadSpecies(manifest, String(m.dex).padStart(4, '0'))))))
+    ready = false
+    sayHello()
+    showLobby()
+  }
+  onTeamChanged = () => void afterPick()
   net.onSnap((snap, peer) => {
     if (hostPeer && peer !== hostPeer) return
+    heardAt = performance.now()
     applySnap(snap)
   })
   net.onEvent(async (e: NetEvent, peer) => {
@@ -4914,22 +5271,28 @@ async function bootGuest() {
       if (!hostPeer) {
         hostPeer = peer
         clearTimeout(giveUp)
-        hud.querySelectorAll('.dg-msg').forEach((m) => m.remove())
-        message(`<p>Room <b class="dg-room">${roomCode}</b></p><p class="dg-dim">You're in. You go in together when your friend starts.</p>${teamRow(pickParty().slice(0, 2))}`, [{ label: 'Back to the island', run: home }])
-        hud.querySelectorAll<HTMLElement>('[data-team]').forEach((b) => {
-          b.onclick = (ev) => {
-            ev.stopPropagation()
-            teamPicker(2, () => location.reload())
-          }
-        })
-        // new moves reach the host with a fresh hello, so Done rejoins the room
-        hud.querySelectorAll<HTMLElement>('[data-moves]').forEach((b) => {
-          b.onclick = (ev) => {
-            ev.stopPropagation()
-            movesPicker(2, () => location.reload())
-          }
-        })
       }
+      heardAt = performance.now()
+      if (!run) showLobby()
+      return
+    }
+    if (e.kind === 'lobby' && run && state !== 'won' && state !== 'lost') {
+      // the host is back at the dungeon door, so this run is over
+      heardAt = performance.now()
+      if (!lostPanel) {
+        lostPanel = true
+        hud.querySelectorAll('.dg-msg').forEach((m) => m.remove())
+        message('<p>Your friend went back to the door.</p><p class="dg-dim">Rejoin to go in with them again.</p>', [
+          { label: 'Rejoin', gold: true, run: () => location.reload() },
+          { label: 'Back to the island', run: home },
+        ])
+      }
+      return
+    }
+    if (e.kind === 'lobby' && !run) {
+      heardAt = performance.now()
+      players = (e.players ?? []).map((p, i) => ({ ...p, you: i === e.slot, name: i === e.slot ? 'You' : i === 0 ? 'Your friend' : 'Another friend' }))
+      showLobby()
       return
     }
     if (!run || (hostPeer && peer !== hostPeer)) return
@@ -4942,7 +5305,7 @@ async function bootGuest() {
       view.style.opacity = '0'
       // the view always comes back (Paul, 2026-12-01: a guest's screen stayed black on Snorlax's floor)
       try {
-        await guestFloor(e.floor)
+        await guestFloor(e.floor, !!e.up)
       } catch (err) {
         console.error(err)
         view.style.opacity = '1'
@@ -4975,18 +5338,46 @@ async function bootGuest() {
     }
     if (e.kind === 'end') end(!!e.win)
   })
-  const hostLeft = () => {
-    if (state === 'won' || state === 'lost') return
-    state = 'lost'
+  /**
+   * The line went quiet (Paul, 2026-12-04: "A lot of times you get randomly kicked out ... You should
+   * be able to rejoin"). Losing the host is never the end of a run now: we keep calling out, your
+   * Pokémon wait for you on your friend's screen, and a `start` from the host picks the run straight
+   * back up wherever it has got to. The panel is only here to say what is happening.
+   */
+  let lostPanel = false
+  const showLost = () => {
+    if (lostPanel || state === 'won' || state === 'lost') return
+    lostPanel = true
     hud.querySelectorAll('.dg-msg').forEach((m) => m.remove())
-    message(run ? '<p>The host left and the run ended.</p>' : '<p>The host left the room.</p>', [{ label: 'Back to the island', gold: true, run: home }])
+    message(
+      run
+        ? '<p>Lost your friend.</p><p class="dg-dim">Still trying. Your Pokémon are waiting for you in the dungeon.</p>'
+        : '<p>Lost your friend.</p><p class="dg-dim">Still trying to reach the room.</p>',
+      [
+        { label: 'Keep trying', gold: true, run: () => (lostPanel = false) },
+        { label: 'Rejoin', run: () => location.reload() },
+        { label: 'Back to the island', run: home },
+      ],
+    )
   }
-  // review 2 D3: every player is connected to every other; only the host leaving ends the run
+  const backOn = () => {
+    if (!lostPanel) return
+    lostPanel = false
+    hud.querySelectorAll('.dg-msg').forEach((m) => m.remove())
+    toast('Back with your friend.')
+  }
+  // review 2 D3: every player is connected to every other. A peer leaving used to end the run; now
+  // it only starts us calling out again, because a host that reloads comes straight back.
   net.onPeerLeave((peer) => {
-    if (hostPeer && peer === hostPeer) hostLeft()
+    if (hostPeer && peer === hostPeer) hostPeer = ''
   })
   setInterval(() => {
-    if (run && (state === 'play' || state === 'busy') && performance.now() - heardAt > 10000) hostLeft()
+    if (state === 'won' || state === 'lost' || (!run && !hostPeer)) return
+    const quiet = performance.now() - heardAt
+    if (quiet < QUIET_SOFT) return void backOn()
+    // keep saying hello: the host takes our Pokémon back by cid, wherever the run is
+    sayHello()
+    if (quiet > QUIET_HARD) showLost()
   }, 2000)
   // a hidden tab (or one with the menu open) stops drawing, but still tells the host it's here
   setInterval(() => {
@@ -5102,6 +5493,10 @@ void boot()
   },
   openShop,
   talk,
+  get upAt() {
+    return upAt
+  },
+  upstairs,
   set sunUntil(v: number) {
     sunUntil = v
   },

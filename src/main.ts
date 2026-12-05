@@ -6,7 +6,7 @@ import { Creature } from './creature'
 import * as cloud from './cloud'
 import { CATALOG, EXTRA_ART, EXTRA_DEFS, SLOTS, decorDef } from './decor'
 import { FRIEND_DECOR, friendDecorArt } from './friend-decor'
-import { BALLS, Ball, CASTFORM, CASTFORM_HOURS, DESTINATIONS, FOODS, FRIEND_SLOTS, Find, GUIDE_DEX, LAMPS, MEW_ODDS, REACH, WISHES, WISH_ODDS, isMeteorWeek, isNightHour, seasonOf, Game, GameEvent, RESTORE, dayKey, HABITATS, Haul, ISLANDS, JOBS, DUNGEON_NUDGE, MAX_SESSION, Mon, RARE_LONG, Role, Roster, STONES, Weather, Wild, aStone, loadSave, stoneName } from './game'
+import { BALLS, Ball, CASTFORM, CASTFORM_HOURS, DESTINATIONS, FOODS, FRIEND_SLOTS, Find, GUIDE_DEX, LAMPS, MEW_ODDS, REACH, WISHES, WISH_ODDS, isMeteorWeek, isNightHour, seasonOf, Game, GameEvent, RESTORE, dayKey, HABITATS, Haul, ISLANDS, JOBS, DUNGEON_NUDGE, MAX_SESSION, Mon, RARE_LONG, Role, Roster, STONES, Weather, Wild, aStone, loadSave, stoneName, landmarkName } from './game'
 import { CRATER_SPOT, DRAWN_LANDMARKS, LANDMARK_SPOTS, craterArt, drawnLandmark, landmarkArt, spotOf } from './landmarks'
 import { HABITAT_SPOTS } from './habitats'
 import { CatchAnim } from './catch'
@@ -428,7 +428,9 @@ function nearestLand(p: { x: number; y: number }) {
   return best
 }
 function landmarkAt(x: number, y: number) {
-  if (game.save.island !== 'home') return null
+  // the Friend Island keeps save.island as home, so it needs its own check (Paul, 2026-12-04:
+  // the lighthouse could still be tapped up there)
+  if (friendMode || game.save.island !== 'home') return null
   for (const r of RESTORE) {
     if (!drawnLandmark(r.id, game.restored(r.id))) continue
     const s = spotOf(r.id, game.save.hutAt)
@@ -439,14 +441,16 @@ function landmarkAt(x: number, y: number) {
 }
 /** Tapping a landmark: Wooper says what it is and what rebuilding it takes. */
 function showLandmark(r: (typeof RESTORE)[number]) {
-  const name = r.id === 'hut' ? 'the Pokémon Center hut' : r.id === 'lighthouse' ? 'the lighthouse' : 'the old pier'
+  const name = landmarkName(r.id)
   const Name = name[0].toUpperCase() + name.slice(1)
   if (game.restored(r.id)) return hud.ask({ dex: GUIDE_DEX, emotion: 'Happy', text: `${Name}. ${r.opens}`, auto: 6000 }, 'island')
-  const next = game.nextLandmark
-  if (next?.id !== r.id) {
-    const before = RESTORE[RESTORE.indexOf(r) - 1]
-    return hud.ask({ dex: GUIDE_DEX, text: `The storm wrecked ${name} too. We can rebuild it after ${before.id === 'hut' ? 'the hut' : 'the lighthouse'}.`, auto: 6000 }, 'island')
+  // the lighthouse waits until you have sailed (Paul, 2026-12-04)
+  if (!game.landmarkOpen(r.id)) {
+    const isl = ISLANDS.find((i) => i.id === r.island)!.name
+    return hud.ask({ dex: GUIDE_DEX, text: `The storm wrecked ${name} too. It will wait until we have sailed to ${isl}.`, auto: 6000 }, 'island')
   }
+  const next = game.nextLandmark
+  if (next?.id !== r.id) return hud.ask({ dex: GUIDE_DEX, text: `The storm wrecked ${name} too. We can rebuild it after ${landmarkName(next!.id)}.`, auto: 6000 }, 'island')
   const needs = `${r.hours} focused hours, ${r.species} species, ${r.shells.toLocaleString()} shells and ${r.stars} Star Pieces${r.guardian ? ', with Snorlax beaten' : ''}`
   if (game.restoreProgress(r.id).ready)
     return hud.ask({
@@ -552,6 +556,7 @@ async function runVisit(rareMult = 1) {
         dex,
         emotion: 'Happy',
         text: `A wild ${name} appeared. It wants to join you.`,
+        must: true, // the visitor waits for Befriend or Let it go (Paul, 2026-12-04)
         actions: [
           {
             label: 'Befriend',
@@ -892,9 +897,9 @@ canvas.addEventListener('click', (e) => {
     cry(Number(res.sp.dex))
     return hud.ask({ dex: Number(res.sp.dex), emotion: 'Happy', text: `${res.name} lives on this Friend Island.`, auto: 4000 }, 'island')
   }
-  if (scene.gate && Math.abs(scene.gate.x - x) < 8 && y > scene.gate.y - 13 && y < scene.gate.y + 2) return askBattle()
+  if (onGate(x, y)) return askBattle()
   if (onBoat(x, y)) return askExplore()
-  const sea = scene.seaAt(x, y)
+  const sea = friendMode ? null : scene.seaAt(x, y)
   if (sea?.kind === 'bubble') return void surfaceSea(sea.id, { x, y })
   if (sea?.kind === 'float') {
     const got = game.collectFloat(sea.id)
@@ -919,9 +924,9 @@ canvas.addEventListener('click', (e) => {
     if (mine) return petMon(mine)
     const lm = landmarkAt(x, y)
     if (lm) return showLandmark(lm)
-    if (scene.mailAt(x, y)) return hud.openTo('friends', 'mail')
+    if (!friendMode && scene.mailAt(x, y)) return hud.openTo('friends', 'mail')
     const dec = decorAt(scene, x, y)
-    if (dec?.id === 'sign') return showGuestbook()
+    if (dec?.id === 'sign') return friendMode ? hud.hideSummary() : showGuestbook()
     if (dec && LAMPS.has(dec.id)) return askReach(dec.id)
     return hud.hideSummary()
   }
@@ -979,10 +984,10 @@ canvas.addEventListener('mousemove', (e) => {
     scene.creatures.some((c) => (c.wildId || c.monId || c.visitor) && !c.hidden && Math.abs(c.x - x) < 11 && y > c.y - 26 && y < c.y + 3) ||
     !!landmarkAt(x, y) ||
     !!decorAt(scene, x, y) ||
-    scene.mailAt(x, y) ||
+    (!friendMode && scene.mailAt(x, y)) ||
     onBoat(x, y) ||
-    !!scene.seaAt(x, y) ||
-    (!!scene.gate && Math.abs(scene.gate.x - x) < 8 && y > scene.gate.y - 13 && y < scene.gate.y + 2)
+    (!friendMode && !!scene.seaAt(x, y)) ||
+    onGate(x, y)
   canvas.style.cursor = over ? CURSOR.hand : ''
 })
 window.addEventListener('keydown', (e) => {
@@ -1030,8 +1035,10 @@ function askBattle() {
     ],
   }, 'island')
 }
+/** The dungeon doorway. Nothing of the home island reacts on the Friend Island (Paul, 2026-12-04). */
+const onGate = (x: number, y: number) => !friendMode && !!scene.gate && Math.abs(scene.gate.x - x) < 8 && y > scene.gate.y - 13 && y < scene.gate.y + 2
 /** The rowboat by the pier (2026-11-18): the way to this island's surface exploration. */
-const onBoat = (x: number, y: number) => !visitData && Math.abs(scene.island.boat.x - x) < 13 && y > scene.island.boat.y - 6 && y < scene.island.boat.y + 6
+const onBoat = (x: number, y: number) => !visitData && !friendMode && Math.abs(scene.island.boat.x - x) < 13 && y > scene.island.boat.y - 6 && y < scene.island.boat.y + 6
 function askExplore() {
   const isl = game.islandDef
   const ex = isl.explore
@@ -2187,7 +2194,8 @@ function onGame(e: GameEvent) {
       break
     case 'passer':
       void spawnWild(e.wild, true)
-      hud.toast(friendMode ? `${game.name(e.wild.dex)} came by your home island. It will wait there.` : e.wild.shiny ? `A shiny ${game.name(e.wild.dex)} came by!` : `${game.name(e.wild.dex)} came by.`)
+      const drew = !friendMode && game.baitDrew(e.wild.dex) ? ' The lure drew it.' : ''
+      hud.toast(friendMode ? `${game.name(e.wild.dex)} came by your home island. It will wait there.` : e.wild.shiny ? `A shiny ${game.name(e.wild.dex)} came by!${drew}` : `${game.name(e.wild.dex)} came by.${drew}`)
       game.note('visit', e.wild.shiny ? `A shiny ${game.name(e.wild.dex)} came by.` : `A wild ${game.name(e.wild.dex)} came by.`, { dex: e.wild.dex })
       break
     case 'milestone': {
@@ -2361,6 +2369,7 @@ function onGame(e: GameEvent) {
         dex: lead(),
         text: 'Still studying?',
         tag: 'checkin',
+        must: true, // it needs an answer, so it cannot be clicked away (Paul, 2026-12-04)
         actions: [{ label: "I'm here", primary: true, run: () => game.answerStillHere() }],
       })
       break

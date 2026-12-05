@@ -209,18 +209,18 @@ export interface Egg {
 }
 export type JobId = 'bush' | 'dig' | 'lookout' | 'campfire' | 'garden' | 'generator' | 'fortune' | 'forge'
 /** One Pokémon per job. Interval in focused minutes at level 1; stronger Pokémon work faster. */
-export const JOBS: { id: JobId; name: string; types: string[]; every: number; floor: number; needsDecor?: string; needsLandmark?: string; needsIsland?: IslandId; does: string }[] = [
-  { id: 'bush', name: 'Berry bush', types: ['water'], every: 30, floor: 12, does: 'An extra Oran Berry' },
-  { id: 'dig', name: 'Digging', types: ['ground', 'rock'], every: 24, floor: 16, does: 'An extra find' },
-  { id: 'lookout', name: 'Lookout', types: ['flying'], every: 40, floor: 18, does: 'An extra passer-by' },
+export const JOBS: { id: JobId; name: string; types: string[]; every: number; floor: number; island: IslandId; needsDecor?: string; needsLandmark?: string; needsIsland?: IslandId; does: string }[] = [
+  { id: 'bush', name: 'Berry bush', types: ['water'], every: 30, floor: 12, island: 'home', does: 'An extra Oran Berry' },
+  { id: 'dig', name: 'Digging', types: ['ground', 'rock'], every: 24, floor: 16, island: 'ember', does: 'An extra find' },
+  { id: 'lookout', name: 'Lookout', types: ['flying'], every: 40, floor: 18, island: 'frost', does: 'An extra passer-by' },
   // review 2 B5: dig and campfire floors raised (10 → 16, 6 → 10) so focus stays the main income
-  { id: 'campfire', name: 'Campfire', types: ['fire'], every: 14, floor: 10, needsDecor: 'campfire', does: '3 extra shells' },
+  { id: 'campfire', name: 'Campfire', types: ['fire'], every: 14, floor: 10, island: 'frost', needsDecor: 'campfire', does: '3 extra shells' },
   // 2026-11-12 (docs/CONTENT_PLAN.md, L9): jobs for grass, electric and psychic types
-  { id: 'garden', name: 'Garden', types: ['grass'], every: 40, floor: 20, does: 'A food for the dish' },
-  { id: 'generator', name: 'Generator', types: ['electric'], every: 60, floor: 60, needsLandmark: 'lighthouse', does: 'Keeps the lighthouse lit' },
-  { id: 'fortune', name: 'Fortune', types: ['psychic'], every: 60, floor: 60, does: 'Shows who is likely to come next' },
+  { id: 'garden', name: 'Garden', types: ['grass'], every: 40, floor: 20, island: 'ember', does: 'A food for the dish' },
+  { id: 'generator', name: 'Generator', types: ['electric'], every: 60, floor: 60, island: 'frost', needsLandmark: 'lighthouse', does: 'Keeps the lighthouse lit' },
+  { id: 'fortune', name: 'Fortune', types: ['psychic'], every: 60, floor: 60, island: 'ember', does: 'Shows who is likely to come next' },
   // Ember Cove's own job (L2): it reforges your most plentiful stone into the one you choose
-  { id: 'forge', name: 'Ember forge', types: ['fire'], every: 150, floor: 90, needsIsland: 'ember', does: 'Turns a stone into the one you choose' },
+  { id: 'forge', name: 'Ember forge', types: ['fire'], every: 150, floor: 90, island: 'ember', needsIsland: 'ember', does: 'Turns a stone into the one you choose' },
 ]
 /**
  * Helper tasks open one at a time with focused hours (2026-11-18, Paul: the Helpers list had too
@@ -228,6 +228,13 @@ export const JOBS: { id: JobId; name: string; types: string[]; every: number; fl
  * Campfire decoration, the generator the rebuilt lighthouse, and the forge Ember Cove.
  */
 export const TASK_HOURS: Record<string, number> = { bush: 0, trips: 1, daycare: 2, dig: 3, lookout: 4, campfire: 5, garden: 6, fortune: 8, generator: 0, forge: 0 }
+/**
+ * The island each task opens on (Paul, 2026-12-04: Home starts small and every new island brings
+ * more to do). A job's island is on its JOBS entry; the Day Care and trips are not jobs, so they
+ * live here. Once an island is reached its tasks stay open everywhere.
+ */
+export const TASK_ISLAND: Record<string, IslandId> = { trips: 'home', daycare: 'home' }
+export const taskIsland = (id: string): IslandId => JOBS.find((j) => j.id === id)?.island ?? TASK_ISLAND[id] ?? 'home'
 export const jobEvery = (job: (typeof JOBS)[number], level: number) => Math.max(job.floor, Math.round(job.every - level / 2))
 export const EGG_MAX = 3
 /** The nine regions, by the national Pokédex number where each begins. */
@@ -252,10 +259,11 @@ export type Role = 'party' | 'box' | 'daycare' | 'expedition' | `job:${JobId}`
  * Far destinations for a long trip, by the traveler's level (L8, 2026-11-12). Each has its own
  * loot, sometimes an egg that never passes by, and a postcard line for the Journal.
  */
-export const DESTINATIONS: { id: string; name: string; level: number; minutes: number; egg?: number; postcard: string }[] = [
-  { id: 'kelp', name: 'Kelp Bed', level: 15, minutes: 90, egg: 222, postcard: 'The water over the Kelp Bed was full of light.' },
-  { id: 'ruins', name: 'Old Ruins', level: 30, minutes: 120, postcard: 'The Old Ruins had carvings of the guardians.' },
-  { id: 'shelf', name: 'Ice Shelf', level: 40, minutes: 150, egg: 223, postcard: 'The Ice Shelf creaked all night.' },
+export const DESTINATIONS: { id: string; name: string; level: number; minutes: number; island: IslandId; egg?: number; postcard: string }[] = [
+  // each far trip opens on an island (Paul, 2026-12-04); Home has only the shore trips
+  { id: 'kelp', name: 'Kelp Bed', level: 15, minutes: 90, island: 'frost', egg: 222, postcard: 'The water over the Kelp Bed was full of light.' },
+  { id: 'ruins', name: 'Old Ruins', level: 30, minutes: 120, island: 'ember', postcard: 'The Old Ruins had carvings of the guardians.' },
+  { id: 'shelf', name: 'Ice Shelf', level: 40, minutes: 150, island: 'frost', egg: 223, postcard: 'The Ice Shelf creaked all night.' },
 ]
 export interface Expedition {
   id: string // the Pokémon
@@ -273,16 +281,23 @@ export interface Haul {
 
 // ---------- lures (docs/GAME_DESIGN.md, stage 2) ----------
 /** Habitats are built once, on their own spot, with Star Pieces and shells. */
-export const HABITATS: { id: Habitat; name: string; stars: number; shells: number; types: string[]; only?: IslandId; not?: IslandId }[] = [
-  { id: 'grass', name: 'Tall grass', stars: 2, shells: 60, types: ['bug', 'grass'] },
-  { id: 'rocks', name: 'Rocks', stars: 2, shells: 80, types: ['rock', 'ground'] },
-  { id: 'pond', name: 'Pond', stars: 3, shells: 100, types: ['water'], not: 'ember' },
-  { id: 'cave', name: 'Cave', stars: 3, shells: 120, types: ['rock', 'ghost', 'poison', 'dark'] },
+export const HABITATS: { id: Habitat; name: string; stars: number; shells: number; types: string[]; islands: IslandId[] }[] = [
+  // each island has its own habitats (Paul, 2026-12-04)
+  { id: 'grass', name: 'Tall grass', stars: 2, shells: 60, types: ['bug', 'grass'], islands: ['home'] },
+  { id: 'pond', name: 'Pond', stars: 3, shells: 100, types: ['water'], islands: ['home'] },
+  { id: 'rocks', name: 'Rocks', stars: 2, shells: 80, types: ['rock', 'ground'], islands: ['frost', 'ember'] },
+  { id: 'cave', name: 'Cave', stars: 3, shells: 120, types: ['rock', 'ghost', 'poison', 'dark'], islands: ['frost'] },
   // Ember Cove's own habitat, where the pond would be (L2)
-  { id: 'spring', name: 'Hot spring', stars: 3, shells: 140, types: ['fire', 'ground'], only: 'ember' },
+  { id: 'spring', name: 'Hot spring', stars: 3, shells: 140, types: ['fire', 'ground'], islands: ['ember'] },
 ]
 export const HABITAT_HOURS: Partial<Record<Habitat, number>> = { cave: 10 }
-/** Food you set out before a session; it is eaten when the session ends. */
+/**
+ * Lures (Paul, 2026-12-04: "I am confused on what the other berries do and what it means for them
+ * to set out"). You put one out before a session and it draws its types while that session runs.
+ * They are still called food in the save, so older saves keep what they own.
+ */
+export const LURE_HOURS = 2 // a few focused hours before the shop sells them, so Home starts small
+export const LURE_MULT = 3
 export const FOODS: { id: string; name: string; price: number; types: string[] }[] = [
   { id: 'honey', name: 'Honey', price: 15, types: ['bug', 'grass', 'flying'] },
   { id: 'cheri-berry', name: 'Cheri Berry', price: 15, types: ['fire', 'electric'] },
@@ -428,14 +443,15 @@ export const UPGRADES: { id: string; name: string; text: string; stars: number }
  * landmarks are rebuilt with focused hours and species brought back, plus some shells and
  * Star Pieces; they can't simply be bought. Minutes focused with a friend count twice.
  */
-export const RESTORE: { id: string; name: string; hours: number; species: number; shells: number; stars: number; guardian?: IslandId; opens: string; story: string[] }[] = [
+export const RESTORE: { id: string; name: string; hours: number; species: number; shells: number; stars: number; guardian?: IslandId; island?: IslandId; opens: string; story: string[] }[] = [
   {
     id: 'hut', name: 'Pokémon Center hut', hours: 15, species: 20, shells: 800, stars: 3,
     opens: 'A third Day Care spot, and eggs warm a quarter faster.',
     story: ['The Pokémon Center hut is open again!', 'Before the storm, travelers rested here on their way between the islands.', 'With its beds back, the Day Care has room for one more.'],
   },
   {
-    id: 'lighthouse', name: 'Lighthouse', hours: 30, species: 35, shells: 1500, stars: 6,
+    // the lighthouse waits until you have sailed (Paul, 2026-12-04: Home has two things to fix)
+    id: 'lighthouse', name: 'Lighthouse', hours: 30, species: 35, shells: 1500, stars: 6, island: 'frost',
     opens: 'The Lookout works twice as fast at night. An Electric type on the Generator lights it, which draws night Pokémon by day and makes room for one more to wait.',
     story: ['The lighthouse is standing again.', 'The storm that woke Snorlax and Lapras put its light out, and nobody could find the island in the dark.', 'If an Electric type keeps it running, Pokémon will see it from far away.'],
   },
@@ -445,6 +461,9 @@ export const RESTORE: { id: string; name: string; hours: number; species: number
     story: ['The old pier reaches the deep water again.', 'Out past the reef there is a warm island. Its guardian woke in the same storm.', 'We can sail to Ember Cove now.'],
   },
 ]
+
+/** A landmark named the way it is spoken about, with its article. */
+export const landmarkName = (id: string) => (id === 'hut' ? 'the Pokémon Center hut' : id === 'lighthouse' ? 'the lighthouse' : 'the old pier')
 
 /** The opening, in order. Saves from before the tutorial existed load as 'done'. */
 export type TutorialStep = 'prologue' | 'meet' | 'catch' | 'build' | 'focus' | 'done'
@@ -524,6 +543,7 @@ export const SAVE_KEY = 'island-save-v1'
 const KEY = SAVE_KEY
 
 /** EXP to go from `level` to the next: L + L²/25. About 10 hours to Lv36 at 2 EXP a minute; early levels come fast. */
+export const MAX_LEVEL = 100
 export const expToNext = (level: number) => level + Math.round((level * level) / 25)
 export const stoneName = (item: string) => item.split('-').map((w) => w[0].toUpperCase() + w.slice(1)).join(' ')
 /** "a Water Stone", "an Ice Stone" */
@@ -603,6 +623,9 @@ export function loadSave(): Save {
         if (pid && !busy && !m.party.includes(pid) && m.party.length < PARTY_MAX) m.party.unshift(pid)
         // T1 saves have no caught list: everything owned counts
         for (const mon of m.mons) if (!m.caught.includes(mon.dex)) m.caught.push(mon.dex)
+        // saves from before the top level was capped kept piling EXP onto a level 100 Pokémon,
+        // and its card counted down to a level that never comes (Paul, 2026-12-04)
+        for (const mon of m.mons) if (mon.level >= MAX_LEVEL) mon.exp = 0
         return m
       }
     }
@@ -658,6 +681,8 @@ export class Game {
     return d.getHours() + d.getMinutes() / 60
   }
   private listeners: ((e: GameEvent) => void)[] = []
+  /** The lure the session just ended with, so its visitor can say what drew it (2026-12-04). */
+  lastBait: string | null = null
   now = () => Date.now()
 
   constructor(public roster: Roster) {
@@ -850,9 +875,24 @@ export class Game {
     if (e) out.push(e)
     return out
   }
-  /** Has this helper task opened yet (TASK_HOURS)? */
+  /** Have you been to this island yet? Home is always reached. */
+  reached(island: IslandId) {
+    return island === 'home' || this.save.island === island || !!this.save.stash[island]
+  }
+  /**
+   * Has this helper task opened yet: the island it opens on has been reached (Paul, 2026-12-04),
+   * and enough hours have been focused (TASK_HOURS still spaces them out within an island).
+   */
   taskOpen(id: string) {
-    return this.totalHours() >= (TASK_HOURS[id] ?? 0)
+    return this.reached(taskIsland(id)) && this.totalHours() >= (TASK_HOURS[id] ?? 0)
+  }
+  /** Can this habitat be built on the island you are on? */
+  habitatHere(id: Habitat) {
+    return !!HABITATS.find((h) => h.id === id)?.islands.includes(this.save.island)
+  }
+  /** The far trips you can send a Pokémon on: the islands you have reached. */
+  get destinations() {
+    return DESTINATIONS.filter((d) => this.reached(d.island))
   }
   canDoJob(m: Mon, job: JobId) {
     const j = JOBS.find((x) => x.id === job)!
@@ -910,7 +950,7 @@ export class Game {
     const m = this.mon(id)
     if (!m || this.save.session || this.save.expedition) return false
     const d = dest ? DESTINATIONS.find((x) => x.id === dest) : undefined
-    if (dest && (!d || m.level < d.level)) return false
+    if (dest && (!d || m.level < d.level || !this.reached(d.island))) return false
     if (this.save.homecoming) return false // collect the last trip first
     if (!this.taskOpen('trips')) return false
     if (!this.assign(id, 'box')) return false
@@ -964,6 +1004,7 @@ export class Game {
   feed(id: string) {
     const m = this.mon(id)
     if (!m || this.save.session || this.save.berries <= 0) return false
+    if (m.level >= MAX_LEVEL) return false
     this.save.berries--
     const before = m.level
     const exp = berryExp(m.level)
@@ -1105,8 +1146,14 @@ export class Game {
 
   // ---------- EXP ----------
   private addExp(m: Mon, n: number) {
+    // at the top level a Pokémon stops gaining EXP (Paul, 2026-12-04: the card counted down to a
+    // level that never comes); its bar reads full and it no longer eats berries
+    if (m.level >= MAX_LEVEL) {
+      m.exp = 0
+      return
+    }
     m.exp += n
-    while (m.level < 100 && m.exp >= expToNext(m.level)) {
+    while (m.level < MAX_LEVEL && m.exp >= expToNext(m.level)) {
       m.exp -= expToNext(m.level)
       m.level++
       this.emit({ type: 'levelUp', mon: m })
@@ -1115,6 +1162,7 @@ export class Game {
         if (to) this.emit({ type: 'evolveReady', mon: m, to })
       }
     }
+    if (m.level >= MAX_LEVEL) m.exp = 0
   }
   private giveExp(n: number) {
     this.save.shells += n
@@ -1229,6 +1277,7 @@ export class Game {
     if (!s.length && s.credited < OPEN_COMPLETE) complete = false
     this.save.session = null
     if (this.save.bait) {
+      this.lastBait = this.save.bait
       this.save.bait = null
       this.emit({ type: 'bait', food: null })
     }
@@ -1327,7 +1376,7 @@ export class Game {
     if (sp.line && this.homeRegion && regionOf(sp.line) === this.homeRegion) notes.push(`From ${this.homeRegion}, like your starter. It comes more often.`)
     if (sp.rarity === 'rare' || sp.rarity === 'starter') notes.push('Comes in hour-long sessions, or rarely in shorter ones on a 3-day streak.')
     const food = FOODS.filter((f) => f.types.some((t) => sp.types?.includes(t))).map((f) => f.name)
-    if (food.length) notes.push(`Likes ${food.join(' or ')}.`)
+    if (food.length) notes.push(`Drawn by a ${food.join(' or ')} lure.`)
     const decor = Object.entries(DECOR_LOVES).filter(([, ds]) => ds.includes(dex)).map(([id]) => decorName(id).toLowerCase())
     if (decor.length) notes.push(`Loves the ${decor.join(' and ')}.`)
     return notes
@@ -1358,21 +1407,28 @@ export class Game {
     return this.totalHours() + (this.save.togetherMin ?? 0) / 60
   }
   /** How far along a landmark is, part by part. */
+  /** Can this landmark be rebuilt at all yet, or does it wait for an island you have not reached? */
+  landmarkOpen(id: string) {
+    const r = RESTORE.find((x) => x.id === id)
+    return !!r && (!r.island || this.reached(r.island))
+  }
   restoreProgress(id: string) {
     const r = RESTORE.find((x) => x.id === id)!
     const s = this.save
+    const open = this.landmarkOpen(id)
     return {
       hours: this.restoreHours(),
       species: s.caught.length,
       shells: s.shells,
       stars: s.starPieces,
       guardian: !r.guardian || s.guardians.includes(r.guardian),
-      ready: this.restoreHours() >= r.hours && s.caught.length >= r.species && s.shells >= r.shells && s.starPieces >= r.stars && (!r.guardian || s.guardians.includes(r.guardian)),
+      island: open,
+      ready: open && this.restoreHours() >= r.hours && s.caught.length >= r.species && s.shells >= r.shells && s.starPieces >= r.stars && (!r.guardian || s.guardians.includes(r.guardian)),
     }
   }
-  /** The next landmark not yet restored (they go in order). */
+  /** The next landmark not yet restored (they go in order, skipping any that waits for an island). */
   get nextLandmark() {
-    return RESTORE.find((r) => !this.restored(r.id)) ?? null
+    return RESTORE.find((r) => !this.restored(r.id) && this.landmarkOpen(r.id)) ?? null
   }
   restore(id: string) {
     const r = RESTORE.find((x) => x.id === id)
@@ -1518,7 +1574,7 @@ export class Game {
   buildHabitat(id: Habitat) {
     const h = HABITATS.find((x) => x.id === id)
     if (!h || this.save.session || this.save.habitats.includes(id)) return false
-    if ((h.only && h.only !== this.save.island) || h.not === this.save.island) return false
+    if (!h.islands.includes(this.save.island)) return false
     if (!this.hoursOk(HABITAT_HOURS[id])) return false
     if (this.save.starPieces < h.stars || this.save.shells < h.shells) return false
     this.save.starPieces -= h.stars
@@ -1535,7 +1591,18 @@ export class Game {
     this.persist()
     return true
   }
-  /** Set food out before a session. One at a time; it is eaten when the session ends. */
+  /** Lures open a little way in, so the first island starts small (Paul, 2026-12-04). */
+  get luresOpen() {
+    return this.hoursOk(LURE_HOURS)
+  }
+  /** Did the lure that was out draw this species? Used for the line when a visitor arrives. */
+  baitDrew(dex: number, bait = this.save.bait ?? this.lastBait) {
+    if (!bait) return false
+    const f = FOODS.find((x) => x.id === bait)
+    const types = this.species(dex)?.types ?? []
+    return !!f && f.types.some((t) => types.includes(t))
+  }
+  /** Set a lure out before a session. One at a time; it is used up when the session ends. */
   setBait(id: string) {
     if (this.save.session || this.save.bait || !this.save.foods[id]) return false
     this.save.foods[id]--
