@@ -941,7 +941,7 @@ canvas.addEventListener('dblclick', (e) => {
   const y = ((e.clientY - r.top) / r.height) * H
   const d = decorAt(scene, x, y)
   if (d) return arrange.open(undefined, d.slot)
-  if (landmarkAt(x, y)?.id === 'hut' && game.restored('hut')) arrange.open(undefined, 'hut') // the hut moves too
+
 })
 /** A lamp's reach: how far its light spreads at night (Paul, 2026-11-30). */
 function askReach(id: string) {

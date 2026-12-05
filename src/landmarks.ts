@@ -16,8 +16,10 @@ import { pcHut } from './buildings'
  * see where it is"). It is the one open patch near the nest where its 30 px fits clear of the tree,
  * the bench, the habitats and every decoration spot; decorations keep out of it (arrange.ts).
  */
-export const DRAWN_LANDMARKS = new Set(['lighthouse', 'pier'])
-export const drawnLandmark = (id: string, restored: boolean) => DRAWN_LANDMARKS.has(id) || (id === 'hut' && restored)
+// Home has one thing to fix (Paul, 2026-12-04): the lighthouse. The hut and the old pier are no
+// longer landmarks, and neither is drawn. Their painters below are kept for saves that rebuilt them.
+export const DRAWN_LANDMARKS = new Set(['lighthouse'])
+export const drawnLandmark = (id: string, _restored: boolean) => DRAWN_LANDMARKS.has(id)
 /** Where a landmark stands: the hut where you moved it in arrange mode (2026-11-30), the rest fixed. */
 export const spotOf = (id: string, hutAt?: { x: number; y: number }) => (id === 'hut' && hutAt ? hutAt : LANDMARK_SPOTS[id])
 export const LANDMARK_SPOTS: Record<string, { x: number; y: number }> = {

@@ -2334,8 +2334,39 @@ function floorLifeItems(items: { y: number; draw: () => void }[], cx: number, cy
         fg.fillRect(px - 5, py - 1, 10, 2)
         drawFrame(fg, anim, f, t.dir, px, py)
         drawFrame(ng, { ...anim, img: normalMapFor(anim.img) as unknown as HTMLImageElement }, f, t.dir, px, py)
+        drawTalkMark(fg, px, py - Math.min(30, sp.anims.Idle.ay + 4))
       },
     })
+  }
+}
+/**
+ * A small speech box over a Pokémon who only wants to talk (Paul, 2026-12-04: "give them a dialogue
+ * box over their head as a small indicator that they are NPC and you should talk to them and not
+ * fight"). Cream with a tail and three dots, breathing slowly so it reads as waiting, never flashing.
+ */
+function drawTalkMark(g: CanvasRenderingContext2D, x: number, y: number) {
+  const bob = Math.round(Math.sin(time * 1.6 + x * 0.1) * 0.5 - 0.5)
+  const W = 13
+  const H = 9
+  const bx = Math.round(x - W / 2)
+  const by = Math.round(y - H - 2) + bob
+  // the box, ringed in its own darkest tone, with a tail pointing down at its head
+  g.fillStyle = '#6a5a3a'
+  g.fillRect(bx - 1, by - 1, W + 2, H + 2)
+  g.fillRect(bx + 4, by + H, 5, 1)
+  g.fillRect(bx + 5, by + H + 1, 3, 1)
+  g.fillRect(bx + 6, by + H + 2, 1, 1)
+  g.fillStyle = '#fff6d8'
+  g.fillRect(bx, by, W, H)
+  g.fillRect(bx + 5, by + H, 3, 1)
+  g.fillRect(bx + 6, by + H + 1, 1, 1)
+  g.fillStyle = '#e8dcb8'
+  g.fillRect(bx, by + H - 1, W, 1)
+  // three dots, the nearest one brightening in turn
+  const lit = Math.floor(time * 2) % 3
+  for (let i = 0; i < 3; i++) {
+    g.fillStyle = i === lit ? '#c08a28' : '#8a7a58'
+    g.fillRect(bx + 2 + i * 4, by + 4, 2, 2)
   }
 }
 

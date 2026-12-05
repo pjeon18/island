@@ -81,7 +81,7 @@ export const GUIDE: Tip[] = [
   {
     id: 'landmarks',
     title: 'Landmarks',
-    text: 'The storm wrecked the hut and the old pier. Rebuilding each one opens something new. The lighthouse waits until you have sailed on.',
+    text: 'The storm put the lighthouse out. Rebuilding it makes the Lookout work twice as hard at night, opens the Generator for an Electric type, and lets you sail on to Ember Cove.',
     ready: (g) => g.save.island === 'home' && hours(g) >= 2,
   },
   {
@@ -183,8 +183,8 @@ export const GUIDE: Tip[] = [
   {
     id: 'sailor',
     title: 'The sailor',
-    text: 'Once the pier is rebuilt, the sailor will trade one Pokémon away and back each week. That lets trade evolutions finish.',
-    ready: (g) => g.restored('pier'),
+    text: 'Once the lighthouse is rebuilt, the sailor will trade one Pokémon away and back each week. That lets trade evolutions finish.',
+    ready: (g) => g.restored('lighthouse'),
   },
   {
     id: 'friends',

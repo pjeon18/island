@@ -9,7 +9,8 @@ import { GUIDE } from './guide'
 import { learnable, moveLine, movesFor, reachWord } from './moves'
 import { INTROS, OLD_INTRO, introKey } from './intros'
 import { CATALOG, SLOTS, decorDef } from './decor'
-import { CUSTOM_MAX, CUSTOM_MIN, DEX_MILESTONES, EXPEDITIONS, LAMPS, REACH, WEATHER_TYPES, Weather, BALLS, DESTINATIONS, GUIDE_DEX, RESTORE, STONES, TASK_HOURS, LURE_HOURS, berryExp, LogEntry, BOND_FOR_FRIENDSHIP, Ball, DAYCARE_EVERY, DECOR_LOVES, Evolution, UPGRADES, FOODS, GROWTH, Game, HABITATS, HABITAT_HOURS, Habitat, ISLANDS, IslandId, JOBS, JobId, Mon, PARTY_MAX, Role, aStone, expToNext, jobEvery, stoneName, MAX_LEVEL, taskIsland, landmarkName } from './game'
+import { CUSTOM_MAX, CUSTOM_MIN, DEX_MILESTONES, EXPEDITIONS, LAMPS, REACH, WEATHER_TYPES, Weather, BALLS, DESTINATIONS, GUIDE_DEX, RESTORE, STONES, TASK_HOURS, berryExp, LogEntry, BOND_FOR_FRIENDSHIP, Ball, DAYCARE_EVERY, DECOR_LOVES, Evolution, FOODS, GROWTH, Game, HABITATS, HABITAT_HOURS, Habitat, ISLANDS, IslandId, JOBS, JobId, Mon, PARTY_MAX, Role, aStone, expToNext, jobEvery, stoneName, MAX_LEVEL, taskIsland, landmarkName } from './game'
+import { shop } from './shop'
 
 const BASE = import.meta.env.BASE_URL
 export const portraitUrl = (dex: number, emo = 'Normal') => `${BASE}sprites/${String(dex).padStart(4, '0')}/${emo}.png`
@@ -1363,6 +1364,16 @@ export class Hud {
           role !== 'daycare' && g.taskOpen('daycare') ? btn(`data-role="${m.id}|daycare"`, 'Day Care', busy || !s.daycare.ids.includes(null)) : '',
           ...JOBS.filter((j) => g.canDoJob(m, j.id) && role !== `job:${j.id}`).map((j) => btn(`data-role="${m.id}|job:${j.id}"`, j.name, busy || !!s.jobs[j.id])),
         ].filter(Boolean)
+    // which island it lives on (Paul, 2026-12-04): before this the only way to move one was to
+    // sail there and add it to your party
+    const reached = ISLANDS.filter((i) => g.reached(i.id))
+    const livesNow = role === 'party' ? s.island : lives
+    const islandRow =
+      away || reached.length < 2
+        ? ''
+        : reached
+            .map((i) => btn(`data-moveto="${m.id}|${i.id}"`, i.name, busy || livesNow === i.id, livesNow === i.id))
+            .join('')
     // trips are named by where they go; the question says how long
     const far = [...g.destinations].reverse().find((d) => m.level >= d.level)
     const tripOff = busy || !!s.expedition || !!s.homecoming
@@ -1387,7 +1398,7 @@ export class Hud {
         <div class="mon-detail compact-acts">
           <p class="act-label">Care</p>
           <div class="row-actions">
-            ${btn(`data-feed="${m.id}"`, `${icon('oran-berry', 'ico-s')}Feed${maxed ? '' : ` +${berryExp(m.level)}`}`, locked || maxed || s.berries <= 0, true)}
+            ${maxed ? `<button class="px-btn small primary off" data-feed="${m.id}">${icon('oran-berry', 'ico-s')}Feed</button>` : btn(`data-feed="${m.id}"`, `${icon('oran-berry', 'ico-s')}Feed +${berryExp(m.level)}`, locked || s.berries <= 0, true)}
             ${pet ? btn('data-s="pet"', 'Pet') : ''}
             ${m.dex === 351 ? btn('data-sunny="1"', g.castformReady ? 'Sunshine' : 'Sunny tomorrow', !g.castformReady) : ''}
             ${usable.length && !m.heldItem ? btn(`data-stones="${m.id}"`, 'Give a stone', locked) : ''}
@@ -1395,10 +1406,10 @@ export class Hud {
             ${m.noEvolve ? btn(`data-allow="${m.id}"`, 'Let it evolve') : ''}
             ${g.canSailorTrade(m.id) ? btn(`data-sailor="${m.id}"`, "Sailor's trade", locked, true) : ''}
           </div>
-          ${maxed ? `<p class="act-why">A Pokémon at level ${MAX_LEVEL} does not eat berries.</p>` : ''}
           ${stoneRow}
           ${this.movesHtml(m, btn)}
           ${stays.length ? `<p class="act-label">Stay</p><div class="row-actions">${stays.join('')}</div>` : ''}
+          ${islandRow ? `<p class="act-label">Island</p><div class="row-actions">${islandRow}</div>` : ''}
           ${trips ? `<p class="act-label">Trip</p><div class="row-actions">${trips}</div>` : ''}
         </div>
       </div>`
@@ -1633,32 +1644,13 @@ export class Hud {
       const act = built ? `<span class="hint">Built</span>` : !g.hoursOk(hrs) ? `<span class="hint">At ${hrs} h</span>` : `<button class="px-btn small${can ? ' primary' : ''}" data-habitat="${h.id}" ${!can || locked ? 'disabled' : ''}>${star}${h.stars} ${shell}${h.shells}</button>`
       return `<div class="decor-row"><div class="mon-main"><p>${h.name}</p><p class="hint">${h.types.map((t) => t[0].toUpperCase() + t.slice(1)).join(', ')} types</p></div><div class="row-actions row">${act}</div></div>`
     }).join('')
-    // Lures (Paul, 2026-12-04): what each one draws reads on the row as type badges, not as a
-    // tooltip nobody on a touch screen ever sees
-    const food = FOODS.map((f) => {
-      const have = g.save.foods[f.id] ?? 0
-      const draws = f.types.map((t) => `<span class="type t-${t}">${t.toUpperCase()}</span>`).join('')
-      return `<div class="decor-row tight lure-row"><span class="shop-ico">${icon(f.id)}</span><div class="mon-main"><p>${f.name} <span class="hint">×${have}</span></p><p class="lure-types">${draws}</p></div><div class="row-actions row"><button class="px-btn small" data-food="${f.id}" ${g.save.shells < f.price || locked ? 'disabled' : ''}>${shell}${f.price}</button><button class="px-btn small primary" data-bait="${f.id}" ${!have || locked || !!g.save.bait ? 'disabled' : ''}>Put out</button></div></div>`
-    }).join('')
-    const lureHead = !g.luresOpen
-      ? `<p class="row-title">Lures</p><p class="note">Lures open after ${LURE_HOURS} focused hours.</p>`
-      : `<p class="row-title">Lures</p><p class="act-why">Put one out before a session to draw its types. It stays on the island until the session ends.</p>${g.save.bait ? `<p class="note">${FOODS.find((f) => f.id === g.save.bait)?.name} is out now.</p>` : ''}`
-    const shop = BALLS.map(
-      (b) => `<div class="decor-row tight"><span class="shop-ico">${icon(b.id)}</span><div class="mon-main"><p>${b.name} <span class="hint">×${g.save.balls[b.id]}</span></p></div><div class="row-actions row"><button class="px-btn small${g.save.shells >= b.price ? ' primary' : ''}" data-ball="${b.id}:1" ${g.save.shells < b.price || locked ? 'disabled' : ''}>${icon('shoal-shell', 'ico-s')}${b.price}</button><button class="px-btn small" data-ball="${b.id}:5" ${g.save.shells < b.price * 5 || locked ? 'disabled' : ''}>×5</button></div></div>`,
-    ).join('')
     const view = this.subOf('island')
     const wallet = `<p class="inv"><span title="Shells">${icon('shoal-shell')}<b>×${g.save.shells}</b></span><span title="Star Pieces">${icon('star-piece')}<b>×${g.save.starPieces}</b></span></p>${locked ? '<p class="note">Locked while focusing.</p>' : ''}`
     if (view === 'habitats') return `${wallet}${habitats}`
     if (view === 'decor')
       return `${wallet.replace('</p>', `<span>${free} of ${open.length} spots free</span></p>`)}<div class="row-actions"><button class="px-btn small primary" data-arrange="1" ${locked ? 'disabled' : ''}>Arrange the island</button></div><p class="act-why">Double-click a decoration on the island to move it. Tap a lamp to choose how far its light reaches.</p><div class="decor-grid">${rows}</div>`
-    const upgrades = UPGRADES.map((u) => {
-      const have = g.save.upgrades.includes(u.id)
-      const act = have ? `<span class="hint">Built</span>` : `<button class="px-btn small${g.save.starPieces >= u.stars ? ' primary' : ''}" data-upgrade="${u.id}" ${g.save.starPieces < u.stars || locked ? 'disabled' : ''}>${star}${u.stars}</button>`
-      return `<div class="decor-row tight"><div class="mon-main"><p>${u.name}</p><p class="hint">${u.text}</p></div><div class="row-actions row">${act}</div></div>`
-    }).join('')
-    return `${wallet}<p class="row-title">Balls</p>${shop}
-      ${lureHead}${g.luresOpen ? food : ''}
-      <p class="row-title">Upgrades</p>${upgrades}`
+    // Shop: Kecleon's own store, painted in src/shop.ts (Paul, 2026-12-04)
+    return shop(g, this.h, this.sheet, this)
   }
 
   /**
@@ -2253,7 +2245,22 @@ export class Hud {
     if ((v = id('party'))) {
       const [mid, on] = v.split(':')
       this.h.toggleParty(mid, on === '1')
-    } else if ((v = id('feed'))) this.h.feed(v)
+    } else if ((v = id('moveto'))) {
+      const [mid, isl] = v.split('|')
+      const mon = this.game.mon(mid)
+      const name = ISLANDS.find((i) => i.id === isl)?.name ?? isl
+      if (mon)
+        this.confirm(mon, `Move ${this.game.name(mon)} to ${name}?`, () => {
+          if (this.game.moveToIsland(mid, isl as IslandId)) this.toast(`${this.game.name(mon)} lives on ${name} now.`)
+          else this.note = `${name} has no room.`
+          this.renderSheet()
+        })
+    } else if ((v = id('feed'))) {
+      // at the top level the button is greyed but still answers, so the card need not say it twice
+      const m = this.game.mon(v)
+      if (m && m.level >= MAX_LEVEL) this.toast(`${this.game.name(m)} is at its highest level.`)
+      else this.h.feed(v)
+    }
     else if ((v = id('stones'))) this.stonePick = v
     else if (at('stonecancel')) this.stonePick = null
     else if ((v = id('give'))) {

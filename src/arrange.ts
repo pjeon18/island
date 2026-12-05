@@ -113,7 +113,7 @@ export function createArrange(d: Deps) {
   const D = () => P.state()
   const isl = () => scene.island
   const pos = () => (D().pos ??= {})
-  const hutHere = () => !P.friend && game.save.island === 'home' && game.restored('hut')
+  const hutHere = () => false // the hut is no longer a landmark (Paul, 2026-12-04)
   const hutSpot = () => landmarkSpot('hut', game.save.hutAt)
   const hutArt = () => landmarkArt('hut', true)
   const spotOf = (slot: string) => (slot === HUT ? hutSpot() : pos()[slot] ?? P.slots.find((s) => s.id === slot)!)

@@ -1,0 +1,56 @@
+/* The island's shop (src/shop.ts). The store itself is painted into a canvas at HUD pixels, so it
+   stays crisp at every HUD scale; the goods standing on its boards are real item pictures laid over
+   it, placed from the same measurements the painter uses (plan() in shop-art.ts). */
+
+.shop-secs { flex-wrap: wrap; margin: 0 0 4px; }
+.shop-secs .seg { flex: 1 0 auto; padding: 4px 4px; white-space: nowrap; }
+.shop-secs .seg.on { background: var(--fr-navy-3); }
+
+.shop-scene {
+  position: relative; margin: 0 0 4px; line-height: 0;
+  border: 2px solid var(--fr-edge); box-shadow: inset 0 0 0 1px var(--fr-win), 0 2px 0 rgba(10, 18, 34, .35);
+  overflow: hidden;
+}
+.shop-art { position: absolute; left: 0; top: 0; width: 100%; height: 100%; image-rendering: pixelated; }
+
+/* one board of goods: each stands on the board with its price tag on the board's front edge */
+.shop-shelf { position: absolute; display: flex; align-items: flex-end; }
+.shop-good {
+  position: relative; appearance: none; flex: none; display: block;
+  padding: 0; background: none; border: 0; cursor: var(--cur-hand);
+  transition: transform .2s cubic-bezier(.3,1.6,.5,1);
+}
+.shop-good img { width: 100%; height: 100%; display: block; image-rendering: pixelated; }
+.shop-good:hover { transform: translateY(-2px); }
+.shop-good.done img { filter: grayscale(1); opacity: .55; }
+/* the tag is quieter than the thing it belongs to: a small pale label on the board's edge */
+.shop-tag {
+  position: absolute; left: 50%; top: 100%; transform: translateX(-50%);
+  display: block; min-width: 9px; padding: 0 2px; line-height: 9px; text-align: center;
+  color: #4a3418; text-shadow: none; background: #efe3c6; border: 1px solid #8a7a58;
+}
+.shop-good.on { transform: translateY(-3px); }
+.shop-good.on img { filter: drop-shadow(0 0 2px #fff8c0) drop-shadow(0 0 1px #f8d060); }
+.shop-good.on .shop-tag { background: var(--fr-gold); border-color: var(--fr-gold-edge); color: var(--fr-gold-ink); }
+
+/* what the shopkeeper is saying, under his counter */
+.shop-say { display: flex; align-items: flex-start; gap: 5px; margin: 0 0 4px; }
+.shop-face { width: 30px; height: 30px; flex: none; border: 2px solid var(--fr-edge); background: var(--fr-tint); image-rendering: pixelated; }
+.shop-say p { margin: 0; flex: 1; min-width: 0; line-height: 1.6; }
+
+.shop-detail { background: var(--fr-tint); border: 2px solid var(--fr-edge-2); padding: 4px 5px 5px; }
+.shop-head { display: flex; align-items: flex-start; gap: 6px; }
+.shop-big { width: 30px; height: 30px; flex: none; image-rendering: pixelated; }
+.shop-detail .stat-rows { margin: 4px 0 2px; }
+.shop-detail .stat-rows p { border-bottom-color: #c8dcec; }
+.shop-step { display: inline-flex; align-items: center; margin: 2px 0 0; }
+.shop-step .seg { width: 20px; padding: 5px 0; text-align: center; }
+.shop-step .seg.wide { width: auto; padding: 5px 6px; }
+.shop-step .step-v { min-width: 40px; text-align: center; }
+.shop-detail .row-actions { margin-top: 5px; }
+
+/* the small window: a shorter shop, and a smaller portrait beside the line */
+.hud.compact .shop-say { gap: 4px; }
+.hud.compact .shop-face { width: 24px; height: 24px; }
+.hud.compact .shop-secs .seg { padding: 4px 3px; }
+.hud.compact .shop-tag { padding: 0 1px; min-width: 8px; }

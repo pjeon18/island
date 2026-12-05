@@ -177,7 +177,7 @@ export const ISLANDS: {
   { id: 'home', name: 'Home Island', guardian: { dex: 143, level: 26, where: 'asleep at the bottom of Pier Hollow' }, dungeon: 'pier-hollow', explore: { id: 'blossom-meadow', name: 'Blossom Meadow', hours: 2 } },
   { id: 'frost', name: 'Frost Isle', guardian: { dex: 131, level: 58, where: 'resting at the bottom of Glacier Grotto' }, dungeon: 'glacier-grotto', explore: { id: 'snowdrift-woods', name: 'Snowdrift Woods', hours: 0 }, unlock: { from: 'home', share: 0, hours: 0 }, wildLevel: 6 },
   // the third island (L2, 2026-11-12): reached from the restored old pier, after Lapras
-  { id: 'ember', name: 'Ember Cove', guardian: { dex: 59, level: 75, where: 'at the mouth of the crater' }, dungeon: 'ember-crater', explore: { id: 'palm-shore', name: 'Palm Shore', hours: 0 }, unlock: { from: 'frost', share: 0.6, hours: 50, landmark: 'pier' }, wildLevel: 12 },
+  { id: 'ember', name: 'Ember Cove', guardian: { dex: 59, level: 75, where: 'at the mouth of the crater' }, dungeon: 'ember-crater', explore: { id: 'palm-shore', name: 'Palm Shore', hours: 0 }, unlock: { from: 'frost', share: 0.6, hours: 50, landmark: 'lighthouse' }, wildLevel: 12 },
 ]
 /**
  * Frost Isle opens when Snorlax is beaten (2026-11-18, Paul: the game should lead you into the
@@ -217,7 +217,7 @@ export const JOBS: { id: JobId; name: string; types: string[]; every: number; fl
   { id: 'campfire', name: 'Campfire', types: ['fire'], every: 14, floor: 10, island: 'frost', needsDecor: 'campfire', does: '3 extra shells' },
   // 2026-11-12 (docs/CONTENT_PLAN.md, L9): jobs for grass, electric and psychic types
   { id: 'garden', name: 'Garden', types: ['grass'], every: 40, floor: 20, island: 'ember', does: 'A food for the dish' },
-  { id: 'generator', name: 'Generator', types: ['electric'], every: 60, floor: 60, island: 'frost', needsLandmark: 'lighthouse', does: 'Keeps the lighthouse lit' },
+  { id: 'generator', name: 'Generator', types: ['electric'], every: 60, floor: 60, island: 'home', needsLandmark: 'lighthouse', does: 'Keeps the lighthouse lit' },
   { id: 'fortune', name: 'Fortune', types: ['psychic'], every: 60, floor: 60, island: 'ember', does: 'Shows who is likely to come next' },
   // Ember Cove's own job (L2): it reforges your most plentiful stone into the one you choose
   { id: 'forge', name: 'Ember forge', types: ['fire'], every: 150, floor: 90, island: 'ember', needsIsland: 'ember', does: 'Turns a stone into the one you choose' },
@@ -436,6 +436,8 @@ export const UPGRADES: { id: string; name: string; text: string; stars: number }
   { id: 'nest', name: 'Bigger nest', text: 'Room for a fourth egg.', stars: 5 },
   { id: 'warmsand', name: 'Warm sand', text: 'Eggs hatch a quarter faster.', stars: 6 },
   { id: 'longpier', name: 'Longer pier', text: 'A fifth Pokémon can wait for your break.', stars: 8 },
+  // what the Pokémon Center hut used to give, now that Home has one landmark (2026-12-04)
+  { id: 'guestbeds', name: 'Guest beds', text: 'A third Day Care spot, and eggs warm a quarter faster.', stars: 8 },
 ]
 
 /**
@@ -445,25 +447,17 @@ export const UPGRADES: { id: string; name: string; text: string; stars: number }
  */
 export const RESTORE: { id: string; name: string; hours: number; species: number; shells: number; stars: number; guardian?: IslandId; island?: IslandId; opens: string; story: string[] }[] = [
   {
-    id: 'hut', name: 'Pokémon Center hut', hours: 15, species: 20, shells: 800, stars: 3,
-    opens: 'A third Day Care spot, and eggs warm a quarter faster.',
-    story: ['The Pokémon Center hut is open again!', 'Before the storm, travelers rested here on their way between the islands.', 'With its beds back, the Day Care has room for one more.'],
-  },
-  {
-    // the lighthouse waits until you have sailed (Paul, 2026-12-04: Home has two things to fix)
-    id: 'lighthouse', name: 'Lighthouse', hours: 30, species: 35, shells: 1500, stars: 6, island: 'frost',
-    opens: 'The Lookout works twice as fast at night. An Electric type on the Generator lights it, which draws night Pokémon by day and makes room for one more to wait.',
-    story: ['The lighthouse is standing again.', 'The storm that woke Snorlax and Lapras put its light out, and nobody could find the island in the dark.', 'If an Electric type keeps it running, Pokémon will see it from far away.'],
-  },
-  {
-    id: 'pier', name: 'The old pier', hours: 50, species: 50, shells: 2500, stars: 10, guardian: 'home',
-    opens: 'The sail to Ember Cove.',
-    story: ['The old pier reaches the deep water again.', 'Out past the reef there is a warm island. Its guardian woke in the same storm.', 'We can sail to Ember Cove now.'],
+    // One thing to fix on Home (Paul, 2026-12-04: "stick to one to keep it easy and simple, scratch
+    // the pokehut and the pier"). The lighthouse keeps its own bonus and takes over the pier's job
+    // of opening the sail to Ember Cove. The hut's Day Care bed is a Star Piece upgrade now.
+    id: 'lighthouse', name: 'Lighthouse', hours: 30, species: 35, shells: 1500, stars: 6, guardian: 'home',
+    opens: 'The Lookout works twice as fast at night. An Electric type on the Generator lights it, which draws night Pokémon by day and makes room for one more to wait. It opens the sail to Ember Cove.',
+    story: ['The lighthouse is standing again.', 'The storm that woke Snorlax put its light out, and nobody could find the island in the dark.', 'Ships can reach us now. We can sail on to Ember Cove.'],
   },
 ]
 
 /** A landmark named the way it is spoken about, with its article. */
-export const landmarkName = (id: string) => (id === 'hut' ? 'the Pokémon Center hut' : id === 'lighthouse' ? 'the lighthouse' : 'the old pier')
+export const landmarkName = (id: string) => (id === 'lighthouse' ? 'the lighthouse' : id === 'hut' ? 'the Pokémon Center hut' : 'the old pier')
 
 /** The opening, in order. Saves from before the tutorial existed load as 'done'. */
 export type TutorialStep = 'prologue' | 'meet' | 'catch' | 'build' | 'focus' | 'done'
@@ -636,6 +630,7 @@ export function loadSave(): Save {
 export type GameEvent =
   | { type: 'sea' }
   | { type: 'levelUp'; mon: Mon }
+  | { type: 'moved'; mon: Mon }
   | { type: 'evolveReady'; mon: Mon; to: number }
   | { type: 'boxEvolved'; mon: Mon; from: string }
   | { type: 'sessionStart' }
@@ -831,6 +826,8 @@ export class Game {
     if (!u || this.save.session || this.save.upgrades.includes(id) || this.save.starPieces < u.stars) return false
     this.save.starPieces -= u.stars
     this.save.upgrades.push(id)
+    // guest beds add the Day Care's third place, as the hut used to
+    if (id === 'guestbeds' && this.save.daycare.ids.length < 3) this.save.daycare.ids.push(null)
     this.persist()
     return true
   }
@@ -849,6 +846,48 @@ export class Game {
     return null
   }
 
+  /**
+   * Move a Pokémon to another island's residents, or bring it to this one (Paul, 2026-12-04: "need
+   * an easy way to move pokemon between islands ... right now its hard"). Before this the only way
+   * was to add it to your party here, which meant sailing. It leaves whatever it was doing first.
+   */
+  moveToIsland(id: string, to: IslandId) {
+    const s = this.save
+    const m = this.mon(id)
+    if (!m || s.session || !this.reached(to)) return false
+    if (this.isPartner(id)) return false // your partner lives on every island
+    if (this.roleOf(id) === 'expedition') return false // it is away until it comes back
+    const here = to === s.island
+    const list = here ? s.party : (s.parties[to] ??= [])
+    if (list.includes(id)) return true
+    if (list.length >= PARTY_MAX) return false
+    // leave this island's party, any job and the Day Care, and every other island's list
+    if (s.party.includes(id)) {
+      if (s.party.length <= 1) return false
+      s.party.splice(s.party.indexOf(id), 1)
+    }
+    if (s.daycare.ids.includes(id)) {
+      s.daycare.ids[s.daycare.ids.indexOf(id)] = null
+      s.daycare.progress = 0
+    }
+    for (const j of JOBS) if (s.jobs[j.id] === id) delete s.jobs[j.id]
+    for (const ids of Object.values(s.parties)) if (ids?.includes(id)) ids.splice(ids.indexOf(id), 1)
+    list.push(id)
+    m.home = to
+    this.persist()
+    this.emit({ type: 'moved', mon: m })
+    return true
+  }
+  /** Send a Pokémon to the box, wherever it lives (it stops being any island's resident). */
+  sendToBox(id: string) {
+    const s = this.save
+    if (s.session || this.isPartner(id) || this.roleOf(id) === 'expedition') return false
+    if (s.party.includes(id) && s.party.length <= 1) return false
+    if (s.party.includes(id)) s.party.splice(s.party.indexOf(id), 1)
+    for (const ids of Object.values(s.parties)) if (ids?.includes(id)) ids.splice(ids.indexOf(id), 1)
+    this.persist()
+    return true
+  }
   /** Where a Pokémon is: in the party, a helper (Day Care, a job, an expedition), or resting in the box. */
   roleOf(id: string): Role {
     const s = this.save
@@ -1437,7 +1476,7 @@ export class Game {
     s.shells -= r.shells
     s.starPieces -= r.stars
     s.restored = [...(s.restored ?? []), id]
-    if (id === 'hut' && s.daycare.ids.length < 3) s.daycare.ids.push(null)
+    if (id === 'hut' && s.daycare.ids.length < 3) s.daycare.ids.push(null) // older saves that rebuilt it
     this.persist()
     this.emit({ type: 'restored', id })
     return true
@@ -1464,7 +1503,7 @@ export class Game {
     const u = def.unlock
     if (!u) return []
     const out: { text: string; done: boolean }[] = []
-    if (u.landmark) out.push({ text: 'Restore the old pier', done: this.restored(u.landmark) })
+    if (u.landmark) out.push({ text: `Rebuild ${landmarkName(u.landmark)}`, done: this.restored(u.landmark) })
     const g = ISLANDS.find((i) => i.id === u.from)!.guardian
     out.push({ text: `Beat ${this.name(g.dex)}`, done: this.save.guardians.includes(u.from) })
     const dex = this.dexOf(u.from)
@@ -1668,7 +1707,7 @@ export class Game {
     const s = this.save
     // eggs warm up, oldest first
     for (const e of s.eggs.slice(0, this.eggMax)) {
-      const k = (s.upgrades.includes('warmsand') ? 1.25 : 1) * (this.restored('hut') ? 1.25 : 1) * (e.fast ? 1.25 : 1)
+      const k = (s.upgrades.includes('warmsand') ? 1.25 : 1) * (this.restored('hut') || s.upgrades.includes('guestbeds') ? 1.25 : 1) * (e.fast ? 1.25 : 1)
       e.progress = Math.min(e.need, e.progress + n * k)
       if (e.progress >= e.need) this.hatch(e)
     }

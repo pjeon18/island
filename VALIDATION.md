@@ -4,6 +4,22 @@
 - Each piece was drawn alone on grass at 6x and in place on Home at 13:00 and 22:00 at 5x. The hut reads as a Pokémon Center (the Poké Ball sign needed a dark ring to read), its windows and door glow at night, the windmill's sails turn and read as cloth, the stone lantern's window glows, the doorway sits in the cliff, and the cave matches the other rocks after its tones were darkened once.
 - `npx tsc --noEmit` and `npm run build` pass. Not checked on Frost Isle, Ember Cove or the sky island, where the stone takes their colours.
 
+## Kecleon's shop (2026-12-05)
+- Checked all four sections myself at full width and at 420 px. The shop reads as a place: awning, a legible Poké Ball sign, Kecleon behind a counter, and stocked boards. Balls (3 goods) and Island (4) look as deliberate as Lures (7) now that the leftover board space carries painted stock. The first pass did not, and went back for an art round: the goods were 15 px on bare plank with gold price blocks louder than the items, and Kecleon stood in a corner with no counter.
+- Tapping the Cheri Berry opened its detail with Kecleon's line, type badges, price, how many you own, the stepper and Buy, Put out and Back. Selling one Great Ball took it from 25 to 24 and paid 7 shells, with "A fair price. Thank you."
+- At 420 px the four section tabs fit one row and nothing is clipped, now that the island arrows hide behind an open menu.
+- `npx tsc --noEmit` and `npm run build` pass.
+- **Not verified:** the shop in a real picture-in-picture window, since the pane refuses `requestWindow`.
+
+## One landmark, islands and NPCs (2026-12-05)
+- **Landmarks:** Goals shows one, the Lighthouse, with its requirements and what it opens. The island draws only the lighthouse on its rock; the hut and the old pier ruin are gone from the lawn and the shore. Ember Cove's requirements now read "Rebuild the lighthouse".
+- **Moving between islands:** the card's Island row showed Home Island marked and Frost Isle beside it. Moving Pidgeot to Frost took it out of Home's party into Frost's residents with the toast "Pidgeot lives on Frost Isle now.", its card then read "Lives on Frost Isle", and moving it back restored it. The row only appears once you have reached a second island.
+- **Level 100:** the card no longer carries the second line, the Feed button is greyed but clickable, and clicking it says "Charizard is at its highest level."
+- **Dungeon NPCs:** Marill on B2 of Pier Hollow wears a cream speech box with three dots and a tail pointing at its head.
+- **Breadth over time:** with Frost and Ember unreached, Helpers shows Berry bush, Trips and Day Care open, and Digging, Garden and Fortune reading "Opens on Ember Cove", Lookout and Campfire "Opens on Frost Isle", and the Generator "After the lighthouse". Home has two habitats, Frost adds rocks and cave with two trips, Ember adds the hot spring with one.
+- `npx tsc --noEmit` and `npm run build` pass.
+- **Not verified:** a save that had already rebuilt the hut or the pier, and how Home's pace feels across a real run up to Snorlax.
+
 ## Lures and the level 100 bar (2026-12-04)
 - A level 100 Pokémon with 9000 leftover EXP was written straight into the save. On load the EXP healed to 0, its tile bar read 100%, and the tile clips, so the bar stayed inside its 22 px square instead of running across the top of the screen.
 - The shop's Lures section shows each lure's types as badges, says what putting one out does, and names the one that is out. Putting out Honey disabled Put out on the rest, and `baitDrew` was true for a bug type and false for a fire type.
