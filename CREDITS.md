@@ -6,6 +6,9 @@ pinned to commit `576a7f13b5b7f6ad09a5877d5ae6b2d33458c245`. Community work ther
 (https://creativecommons.org/licenses/by-nc/4.0/). Sprites credited to
 CHUNSOFT are from the Pokémon Mystery Dungeon games.
 
+Item pictures (`public/items`) are the games' own item sprites, from the PokéAPI
+sprite set (https://github.com/PokeAPI/sprites).
+
 Pokémon and its characters are © Nintendo, Creatures Inc. and GAME FREAK inc.
 This is a free, non-commercial fan project with no affiliation.
 

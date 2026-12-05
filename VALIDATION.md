@@ -4,6 +4,14 @@
 - Each piece was drawn alone on grass at 6x and in place on Home at 13:00 and 22:00 at 5x. The hut reads as a Pokémon Center (the Poké Ball sign needed a dark ring to read), its windows and door glow at night, the windmill's sails turn and read as cloth, the stone lantern's window glows, the doorway sits in the cliff, and the cave matches the other rocks after its tones were darkened once.
 - `npx tsc --noEmit` and `npm run build` pass. Not checked on Frost Isle, Ember Cove or the sky island, where the stone takes their colours.
 
+## Shop button and real item sprites (2026-12-05)
+- The Shop is its own button on the menu strip between Bag and Pokédex, opening straight to the store with its own title. The Island menu is back to Habitats, Decor and Journal. Eight strip buttons fit in 189 px at a 420 px window, with no overflow.
+- The goods were drawn by hand first. Paul: "THose sprites look awful: plenty of good sprites online of items." He is right, so `src/item-art.ts` is deleted and the shelf shows the games' own item sprites from `public/items`.
+- Checked every shelf in the browser. Balls, the seven lures and the four island upgrades are all crisp at 24 px with nothing clipped: the sprite is 30 px shown at its own size and the slot clips the transparent border, and every sprite's art measures 22 px or less. The Ultra Ball's detail panel shows it at 60, an exact double.
+- The upgrades read as what they are at a glance: an egg, a pouch of sand, a coil of rope, a plush.
+- At a 420 px window the compact layout fits five goods a board, including the ten on the Sell shelf. A shelf laid out before a resize keeps the wide measurements until the view is drawn again, which is how the HUD has always worked.
+- `npx tsc --noEmit` and `npm run build` pass.
+
 ## Kecleon's shop (2026-12-05)
 - Checked all four sections myself at full width and at 420 px. The shop reads as a place: awning, a legible Poké Ball sign, Kecleon behind a counter, and stocked boards. Balls (3 goods) and Island (4) look as deliberate as Lures (7) now that the leftover board space carries painted stock. The first pass did not, and went back for an art round: the goods were 15 px on bare plank with gold price blocks louder than the items, and Kecleon stood in a corner with no counter.
 - Tapping the Cheri Berry opened its detail with Kecleon's line, type badges, price, how many you own, the stepper and Buy, Put out and Back. Selling one Great Ball took it from 25 to 24 and paid 7 shells, with "A fair price. Thank you."

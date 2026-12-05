@@ -49,6 +49,9 @@ const TABS: [Tab, string, string][] = [
   ['mons', 'Pokémon', itemUrl('poke-ball')],
   // the Bag right after your Pokémon (Paul, 2026-11-18: "pretty important and relevant")
   ['bag', 'Bag', BAG_ICON],
+  // Kecleon's store is its own button (Paul, 2026-12-05: "a separate button that you just click
+  // and it opens up that page, not another tab in island")
+  ['shop', 'Shop', itemUrl('shoal-shell')],
   ['dex', 'Pokédex', DEX_ICON],
   ['island', 'Island', itemUrl('town-map')],
   // what you are working toward, out of the busy Island menu (Paul, 2026-11-17)
@@ -60,7 +63,7 @@ const TABS: [Tab, string, string][] = [
 const SUBS: Partial<Record<Tab, [string, string][]>> = {
   mons: [['party', 'Party'], ['helpers', 'Helpers'], ['box', 'Box'], ['eggs', 'Eggs']],
   // the Journal is the island's log, so it lives here (Paul, 2026-11-18)
-  island: [['habitats', 'Habitats'], ['decor', 'Decor'], ['shop', 'Shop'], ['journal', 'Journal']],
+  island: [['habitats', 'Habitats'], ['decor', 'Decor'], ['journal', 'Journal']],
   goals: [['islands', 'Islands'], ['restore', 'Landmarks'], ['milestones', 'Pokédex']],
   more: [['focus', 'Focus'], ['guide', 'Guide'], ['settings', 'Settings'], ['credits', 'Credits']],
   // Mail keeps what friends sent, and the trades waiting on you (Paul, 2026-11-30)
@@ -342,7 +345,7 @@ export interface HudHandlers {
   }
 }
 
-type Tab = 'mons' | 'bag' | 'dex' | 'island' | 'goals' | 'friends' | 'more'
+type Tab = 'mons' | 'bag' | 'shop' | 'dex' | 'island' | 'goals' | 'friends' | 'more'
 export interface CatchOpts {
   dex: number
   name: string
@@ -1093,6 +1096,8 @@ export class Hud {
         ? this.monsTab()
         : this.tab === 'bag'
           ? this.bagTab()
+          : this.tab === 'shop'
+          ? shop(this.game, this.h, this.sheet, this)
           : this.tab === 'dex'
           ? this.dexTab()
           : this.tab === 'island'
@@ -1649,8 +1654,7 @@ export class Hud {
     if (view === 'habitats') return `${wallet}${habitats}`
     if (view === 'decor')
       return `${wallet.replace('</p>', `<span>${free} of ${open.length} spots free</span></p>`)}<div class="row-actions"><button class="px-btn small primary" data-arrange="1" ${locked ? 'disabled' : ''}>Arrange the island</button></div><p class="act-why">Double-click a decoration on the island to move it. Tap a lamp to choose how far its light reaches.</p><div class="decor-grid">${rows}</div>`
-    // Shop: Kecleon's own store, painted in src/shop.ts (Paul, 2026-12-04)
-    return shop(g, this.h, this.sheet, this)
+    return `${wallet}${habitats}`
   }
 
   /**

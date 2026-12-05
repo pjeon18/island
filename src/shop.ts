@@ -3,14 +3,17 @@
 // things back at half price. It replaces the three flat lists that used to live in the Island
 // menu's Shop sub-tab, and it is the same shopkeeper as the dungeon's stall.
 //
-// The art is in shop-art.ts. Everything the old shop did still happens through the same calls:
+// The room is painted in shop-art.ts; the goods are the games' own item sprites from
+// public/items (Paul, 2026-12-05: drawing them by hand read as amateur beside the real thing).
+// Everything the old shop did
+// still happens through the same calls:
 // balls through buyBall, lures through buyFood and setBait, island upgrades through buyUpgrade.
 import type { HudHandlers } from './hud'
 import { sfx } from './audio'
 import { BALLS, Ball, FOODS, Game, LURE_HOURS, UPGRADES } from './game'
 import type { Species } from './sprites'
 import { frameAt, loadManifest, loadSpecies } from './sprites'
-import { Plan, plan, shelfX, shopBack, shopFront, upgradeIcon } from './shop-art'
+import { Plan, plan, shelfX, shopBack, shopFront } from './shop-art'
 import './shop.css'
 
 const BASE = import.meta.env.BASE_URL
@@ -20,6 +23,17 @@ const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)
 const shellIco = `<img class="ico-s" src="${itemUrl('shoal-shell')}" alt="shells" />`
 const starIco = `<img class="ico-s" src="${itemUrl('star-piece')}" alt="Star Pieces" />`
 const bigIco = (id: string, alt: string) => `<img class="ico" src="${itemUrl(id)}" alt="${alt}" />`
+/**
+ * An island upgrade is a thing built on the island, not a thing in a bag, so it borrows the item
+ * sprite that reads closest to it: an egg for the nest, a pouch of sand for the warm sand, a coil
+ * of dock rope for the pier and a plush for the guest beds.
+ */
+const UPGRADE_ITEM: Record<string, string> = {
+  nest: 'lucky-egg',
+  warmsand: 'soft-sand',
+  longpier: 'escape-rope',
+  guestbeds: 'poke-doll',
+}
 
 /** Kecleon, the same shopkeeper who keeps a stall in the dungeons. */
 const KECLEON = 352
@@ -96,7 +110,7 @@ function goods(g: Game, which: Sec): Good[] {
     return UPGRADES.map((u) => ({
       id: u.id,
       name: u.name,
-      pic: upgradeIcon(u.id),
+      pic: itemUrl(UPGRADE_ITEM[u.id] ?? 'shoal-shell'),
       price: u.stars,
       stars: true,
       own: s.upgrades.includes(u.id) ? 1 : 0,

@@ -15,7 +15,7 @@ export const INTROS: Record<string, string> = {
   'friends:mail': 'Gifts, trades and messages from friends come here. A bottle on the beach means a new one.',
   'island:decor': 'Some Pokémon love certain decorations and come more often. Double-click one on the island to move it.',
   'island:journal': 'This is everything that happened on the island. New lines are marked in gold.',
-  'island:shop': 'Kecleon keeps the shop. Tap anything on his shelf and he will tell you what it does and what it costs. The Sell shelf buys back what you do not need.',
+  shop: 'Kecleon keeps the shop. Tap anything on his shelf and he will tell you what it does and what it costs. The Sell shelf buys back what you do not need.',
   'goals:islands': 'Each island has its own Pokémon and a guardian at the bottom of its dungeon. Beat the guardian to sail on. The arrows at the sides of the screen take you between islands.',
   'goals:restore': 'The storm put the lighthouse out. Rebuilding it opens the Generator, makes the Lookout work twice as hard at night, and lets you sail on to Ember Cove.',
   'goals:milestones': 'Filling in the Pokédex earns a reward at a quarter, a half, three quarters and all of it.',
@@ -26,6 +26,6 @@ export const INTROS: Record<string, string> = {
 }
 
 /** Views that moved (2026-11-18): a card already put away under the old key stays away. */
-export const OLD_INTRO: Record<string, string> = { bag: 'mons:bag', 'island:journal': 'log' }
+export const OLD_INTRO: Record<string, string> = { bag: 'mons:bag', 'island:journal': 'log', shop: 'island:shop' }
 
 export const introKey = (tab: string, sub: string) => (sub ? `${tab}:${sub}` : tab)

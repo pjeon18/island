@@ -20,7 +20,9 @@
   padding: 0; background: none; border: 0; cursor: var(--cur-hand);
   transition: transform .2s cubic-bezier(.3,1.6,.5,1);
 }
-.shop-good img { width: 100%; height: 100%; display: block; image-rendering: pixelated; }
+/* The goods are the games' own 30 px item sprites. The slot is 24 px, so the picture is shown at
+   its own size and the box clips the empty border around it — no scaling, nothing goes soft. */
+.shop-good img { width: 100%; height: 100%; display: block; image-rendering: pixelated; object-fit: none; object-position: center; }
 .shop-good:hover { transform: translateY(-2px); }
 .shop-good.done img { filter: grayscale(1); opacity: .55; }
 /* the tag is quieter than the thing it belongs to: a small pale label on the board's edge */
@@ -40,7 +42,8 @@
 
 .shop-detail { background: var(--fr-tint); border: 2px solid var(--fr-edge-2); padding: 4px 5px 5px; }
 .shop-head { display: flex; align-items: flex-start; gap: 6px; }
-.shop-big { width: 30px; height: 30px; flex: none; image-rendering: pixelated; }
+/* the detail shows the same sprite at an exact double */
+.shop-big { width: 60px; height: 60px; flex: none; image-rendering: pixelated; }
 .shop-detail .stat-rows { margin: 4px 0 2px; }
 .shop-detail .stat-rows p { border-bottom-color: #c8dcec; }
 .shop-step { display: inline-flex; align-items: center; margin: 2px 0 0; }
@@ -54,3 +57,4 @@
 .hud.compact .shop-face { width: 24px; height: 24px; }
 .hud.compact .shop-secs .seg { padding: 4px 3px; }
 .hud.compact .shop-tag { padding: 0 1px; min-width: 8px; }
+.hud.compact .shop-big { width: 30px; height: 30px; }

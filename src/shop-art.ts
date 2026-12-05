@@ -6,7 +6,7 @@
 //
 // `plan()` holds every measurement. The painter and the HTML that lays the goods over it both read
 // the same numbers, so the goods always stand on the boards at any width and any HUD scale.
-import { Pix, RGB, hash2, hex } from './pixel'
+import { Pix, hash2, hex } from './pixel'
 
 const ramp = (...t: string[]) => t.map(hex)
 /** The back wall's planks. */
@@ -53,17 +53,17 @@ export interface Plan {
  */
 export function plan(compact: boolean, n: number): Plan {
   const awning = compact ? 8 : 13
-  const good = compact ? 18 : 24
-  const gap = compact ? 7 : 8
+  const good = 24 // a slot on the board; the 30 px item sprite is clipped to it, never scaled
+  const gap = compact ? 4 : 8
   const pad = compact ? 4 : 7
   const tag = compact ? 8 : 9
   const cabX0 = compact ? 56 : 88
   const per = 5
   const b1 = awning + good + 4
-  const b2 = b1 + good + tag + (compact ? 8 : 10)
-  const counter = b2 + tag + (compact ? 5 : 6)
+  const b2 = b1 + good + tag + (compact ? 6 : 10)
+  const counter = b2 + tag + (compact ? 4 : 6)
   const rows: [number, number] = n <= per ? [0, n] : [Math.floor(n / 2), Math.ceil(n / 2)]
-  return { h: counter + (compact ? 14 : 20), awning, good, gap, pad, tag, cabX0, boards: [b1, b2], counter, feet: counter + 8, kecX: compact ? 30 : 56, rows, per }
+  return { h: counter + (compact ? 12 : 20), awning, good, gap, pad, tag, cabX0, boards: [b1, b2], counter, feet: counter + 8, kecX: compact ? 30 : 56, rows, per }
 }
 
 /** Where the first good on a board starts, and where the board's inside ends. */
@@ -316,129 +316,4 @@ export function shopFront(w: number, pl: Plan) {
     }
     return p.toCanvas()
   })
-}
-
-// ---------- the island upgrades, which have no item picture of their own ----------
-const U: Record<string, RGB> = {
-  o: hex('#3e2410'), s: hex('#9a6432'), d: hex('#6e4420'), l: hex('#c48a4c'),
-  e: hex('#8a7a58'), w: hex('#f4ecd2'), f: hex('#fffaf0'),
-  a: hex('#8a6a32'), b: hex('#d8b468'), c: hex('#f0dca0'),
-  r: hex('#a8441c'), y: hex('#f08030'), g: hex('#f8c060'),
-  k: hex('#2c4c70'), n: hex('#4e7ca8'), m: hex('#8cbce8'),
-}
-function tpl(rows: string[], pal: Record<string, RGB>) {
-  const p = new Pix(Math.max(...rows.map((r) => r.length)), rows.length)
-  rows.forEach((r, y) => {
-    for (let x = 0; x < r.length; x++) {
-      const c = pal[r[x]]
-      if (c) p.set(x, y, c)
-    }
-  })
-  return p
-}
-const NEST = [
-  '...............',
-  '...............',
-  '.....eeeee.....',
-  '....ewwwwwe....',
-  '...ewwfffwwe...',
-  '...ewwfffwwe...',
-  '...ewwwwwwwe...',
-  '....ewwwwwe....',
-  '..aaaaaaaaaaa..',
-  '.abcbabcbabcba.',
-  '.abcbabcbabcba.',
-  '.aabcbabcbabaa.',
-  '..aaaaaaaaaaa..',
-  '...............',
-  '...............',
-]
-const SAND = [
-  '...............',
-  '......r........',
-  '...r.....r.....',
-  '..y...y....y...',
-  '...y...y..y....',
-  '....y...y.y....',
-  '...............',
-  '.....ggg.......',
-  '...ggcccgg.....',
-  '..gccccccgg....',
-  '.abccccccccba..',
-  'abbcccccccccbba',
-  'aabbbbbbbbbbbaa',
-  '.aaaaaaaaaaaaa.',
-  '...............',
-]
-const PIER = [
-  '...............',
-  '...............',
-  '...............',
-  'ooooooooooooooo',
-  'ollllllllllllll',
-  'osdsdsdsdsdsdso',
-  'ossssssssssssso',
-  'ooooooooooooooo',
-  '..o.......o....',
-  '..d.......d....',
-  '..d.......d....',
-  'mm.d.....m.d.mm',
-  'nmmnmmnmmnmmnmm',
-  'knnknnknnknnknn',
-  'kkkkkkkkkkkkkkk',
-]
-const BED = [
-  '...............',
-  '.oo............',
-  '.olo...........',
-  '.olo..ewwwwe...',
-  '.olo.ewffffwe..',
-  '.olo..ewwwwe...',
-  '.ololmmmmmmmmo.',
-  '.ololnnnnnnnno.',
-  '.ololnnnnnnnno.',
-  '.olokkkkkkkkko.',
-  '.oollllllllllo.',
-  '..osssssssssso.',
-  '..odo.......odo',
-  '..odo.......odo',
-  '..ooo.......ooo',
-]
-/** Anything the island builds that has no picture of its own: a crate of materials. */
-const CRATE = [
-  '...............',
-  '...............',
-  '..ooooooooooo..',
-  '..olllllllllo..',
-  '..ossssssssso..',
-  '..odddddddddo..',
-  '..ossssssssso..',
-  '..ossssssssso..',
-  '..odddddddddo..',
-  '..ossssssssso..',
-  '..ooooooooooo..',
-  '...............',
-  '...............',
-  '...............',
-  '...............',
-]
-const UP_ART: Record<string, string[]> = { nest: NEST, warmsand: SAND, longpier: PIER, guestbeds: BED }
-const upCache = new Map<string, string>()
-/**
- * A picture for an island upgrade, as a data URL. Drawn on a 15×15 grid and doubled to 30×30, so
- * it has the same source resolution as the real item pictures and scales on the shelf the way they do.
- */
-export function upgradeIcon(id: string) {
-  let u = upCache.get(id)
-  if (!u) {
-    const src = tpl(UP_ART[id] ?? CRATE, U).toCanvas()
-    const c = document.createElement('canvas')
-    c.width = src.width * 2
-    c.height = src.height * 2
-    const g = c.getContext('2d')!
-    g.imageSmoothingEnabled = false
-    g.drawImage(src, 0, 0, c.width, c.height)
-    upCache.set(id, (u = c.toDataURL()))
-  }
-  return u
 }
