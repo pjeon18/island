@@ -237,6 +237,7 @@ export function windmill(): DecorArt {
     ax: 14,
     ay: 37,
     r: 8,
+    reach: { x0: -SAIL_R - 1, y0: -25 - SAIL_R - 1, x1: SAIL_R + 1, y1: 1 },
     live: (g, x, y, t) => {
       // a quarter turn every 3.5 seconds, as before (one turn in 14 s)
       const f = frames[Math.floor(((t / 14) * 4 * frames.length) % frames.length)]
@@ -407,12 +408,13 @@ export function dungeonDoor(): { img: HTMLCanvasElement; ax: number; ay: number 
  * The cave habitat, 28 by 19: a mound of three rounded boulders lit from the top left, moss on
  * its crown, a dark mouth with a lip of lighter stone, and a pebble or two at its foot.
  */
-export function caveMound(): { img: HTMLCanvasElement; ax: number; ay: number; flat: boolean } {
+export function caveMound(snow = false): { img: HTMLCanvasElement; ax: number; ay: number; flat: boolean } {
   const W = 28
   const H = 19
   const p = new Pix(W, H)
   const S = stoneRamp()
-  const moss = ramp('#2b5a24', '#4e8a34', '#78b04a', '#9ccc64')
+  // moss on the crown, or snow on Frost Isle, where green read as a mistake (2026-12-07)
+  const moss = snow ? ramp('#5a6e8a', '#a8bcd4', '#d8e6f4', '#ffffff') : ramp('#2b5a24', '#4e8a34', '#78b04a', '#9ccc64')
   lump(p, 7.5, 12, 7.5, 7, S, 3)
   lump(p, 20, 12.5, 7.5, 6.5, S, 5)
   lump(p, 14, 9, 9.5, 8.5, S, 7)
@@ -444,4 +446,85 @@ export function caveMound(): { img: HTMLCanvasElement; ax: number; ay: number; f
   }
   outline(p)
   return { img: p.toCanvas(), ax: 14, ay: 18, flat: false }
+}
+
+// ---------- Ember Cove's volcano ----------
+const BASALT = ramp('#24140f', '#3e261d', '#5a3a2c', '#7a5240', '#9c7058')
+const LAVA = ramp('#5a1408', '#a8301a', '#e0602a', '#ffa040', '#ffe08a')
+/**
+ * Ember Cove's volcano, 42 by 32 (Paul, 2026-12-07: "bottom of the volcano looks bad"). The old
+ * one was a dithered trapezoid on a ruled bottom edge with a near-black outline. This one is a cone
+ * whose flanks flare out into a rounded skirt, so its foot curves into the ground like a hill seen
+ * from above; ridges run down the slope, the crater glows inside a lit rim, one lava channel runs
+ * down the near side into a small pool, and a soft shadow sits under the skirt. Lit from the top
+ * left and ringed in the darkest basalt, never black.
+ */
+export function volcano(): DecorArt {
+  const W = 42
+  const H = 32
+  const p = new Pix(W, H)
+  const cx = 21
+  const top = 6
+  const foot = 27 // the skirt's middle row
+  const half = (y: number) => {
+    const t = Math.max(0, Math.min(1, (y - top) / (foot - top)))
+    return 6.5 + 12.5 * Math.pow(t, 1.6)
+  }
+  groundShadow(p, cx + 1, foot + 1, 20, 4)
+  for (let y = top; y < H; y++)
+    for (let x = 0; x < W; x++) {
+      const hw = half(Math.min(y, foot))
+      const u = (x + 0.5 - cx) / hw
+      if (Math.abs(u) > 1) continue
+      // the skirt rounds off below the middle row, so there is no ruled bottom edge
+      if (y > foot && (y - foot) / 4.2 > Math.sqrt(1 - u * u)) continue
+      const v = (y - top) / (foot - top)
+      // light from the top left, a lit shoulder, a dark far flank, gullies down the slope
+      let lit = -0.85 * u - 0.25 * v + 0.15
+      const gully = Math.sin(u * 7.2 + v * 1.3) > 0.72 && v > 0.15
+      if (gully) lit -= 0.35
+      lit += (hash2(x >> 1, y >> 1, 41) - 0.5) * 0.08
+      const tone = lit > 0.55 ? 4 : lit > 0.18 ? 3 : lit > -0.25 ? 2 : 1
+      p.set(x, y, BASALT[tone])
+    }
+  // the crater: a lit rim, then the glow inside, brightest at the back where you look into it
+  for (let y = top - 3; y <= top + 3; y++)
+    for (let x = cx - 9; x <= cx + 9; x++) {
+      const d = ((x + 0.5 - cx) / 8) ** 2 + ((y + 0.5 - top) / 2.6) ** 2
+      if (d > 1) continue
+      if (d > 0.62) p.set(x, y, y < top ? BASALT[4] : BASALT[3])
+      else p.set(x, y, y < top - 0.5 ? LAVA[4] : d > 0.3 ? LAVA[2] : LAVA[3])
+    }
+  // one lava channel down the near side, wandering a little, pooling near the foot
+  let lx = cx + 3
+  for (let y = top + 3; y < foot - 2; y++) {
+    lx += Math.round(Math.sin(y * 0.7) * 0.6)
+    const w = y > foot - 7 ? 2 : 1
+    for (let k = 0; k <= w; k++) p.set(lx + k, y, k === 0 ? LAVA[3] : LAVA[2])
+    p.set(lx + w + 1, y, LAVA[1])
+  }
+  for (let x = lx - 2; x <= lx + 4; x++) {
+    p.set(x, foot - 2, x === lx - 2 || x === lx + 4 ? LAVA[1] : LAVA[2])
+    if (x > lx - 2 && x < lx + 4) p.set(x, foot - 1, LAVA[1])
+  }
+  p.set(lx + 1, foot - 2, LAVA[4])
+  outline(p)
+  return {
+    img: p.toCanvas(),
+    ax: cx,
+    ay: foot + 2,
+    r: 14,
+    glow: { x: 0, y: -(foot + 2 - top), r: 34, rgb: '255, 140, 60' },
+    live: (g, x, y, t) => {
+      // smoke rising slowly from the crater, three puffs on their own clocks
+      for (let i = 0; i < 3; i++) {
+        const k = (t / 6 + i / 3) % 1
+        g.globalAlpha = 0.3 * (1 - k)
+        g.fillStyle = '#9a8e88'
+        const s = 2 + Math.round(k * 3)
+        g.fillRect(Math.round(x - 2 + Math.sin(t / 2 + i) * 3 + k * 6), Math.round(y - (foot + 2 - top) - 3 - k * 22), s, s)
+      }
+      g.globalAlpha = 1
+    },
+  }
 }

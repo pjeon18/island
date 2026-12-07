@@ -6,7 +6,9 @@
 //   - jab: strikes one foe in reach;
 //   - lane: hits everything in a line in front, out to its reach;
 //   - burst: hits everything around the user, out to its reach;
-//   - shot: a projectile that flies out to its reach and hits the first foe it meets.
+//   - shot: a projectile that flies out to its reach and hits the first foe it meets. The bombs,
+//     blasts, balls and pulses splash (SPLASH, 2026-12-07): every other foe within SPLASH_R of where
+//     it lands takes SPLASH_K of the hit too.
 // Reach is a word as well as a distance: Close (22 px), Mid (44 px) and Far (80 px). Close moves
 // hit a little harder than far ones of the same rank, since you stand in harm's way to use them.
 // A move may leave its type's status (STATUS) at a strength from 0 to 1, and a few heal the user
@@ -73,7 +75,13 @@ export interface Move {
   drain?: number // heals the user by this share of the damage
   effect?: Effect // a support move's effect (power 0)
   field?: Status // a field's status
+  /** a shot that splashes where it lands */
+  splash?: boolean
 }
+/** Paul, 2026-12-07: "some attacks should be splash damage". Lanes and bursts already hit several; these shots now do too. */
+export const SPLASH = new Set(['fire-blast', 'sludge', 'sludge-bomb', 'shadow-ball', 'magnet-bomb', 'moonblast', 'dark-pulse', 'dragon-pulse', 'aura-sphere', 'rock-tomb'])
+export const SPLASH_R = 20
+export const SPLASH_K = 0.5
 
 type Row = [id: string, name: string, shape: Shape, reach: Reach, power: number, cd: number, level: number, status: number, drain?: number]
 /** The catalogue by type: a quick move or two from level 1, then stronger ones with longer waits. */
@@ -269,7 +277,7 @@ const COVER: Record<string, string[]> = {
 
 export const MOVES: Record<string, Move> = {}
 for (const [type, rows] of Object.entries(BY_TYPE))
-  for (const [id, name, shape, reach, power, cd, level, status, drain] of rows) MOVES[id] = { id, name, type, power, cd, reach, shape, status, level, ...(drain ? { drain } : {}) }
+  for (const [id, name, shape, reach, power, cd, level, status, drain] of rows) MOVES[id] = { id, name, type, power, cd, reach, shape, status, level, ...(drain ? { drain } : {}), ...(SPLASH.has(id) ? { splash: true } : {}) }
 for (const [id, name, type, effect, cd, field] of SUPPORT) MOVES[id] = { id, name, type, power: 0, cd, reach: 'mid', shape: 'support', status: 0, level: 1, effect, ...(field ? { field } : {}) }
 
 const ofType = (t: string) => (BY_TYPE[t] ?? []).map((r) => MOVES[r[0]])
@@ -357,5 +365,6 @@ const STATUS_LINE: Record<Status, string> = {
 export function moveLine(m: Move): string {
   if (m.effect) return m.effect === 'field' ? FIELD_LINE[m.field ?? 'slow'] ?? '' : EFFECT_LINE[m.effect]
   const second = m.drain ? 'It heals itself a little.' : m.status >= 0.5 ? STATUS_LINE[statusOf(m.type)] : m.cd <= 1 ? 'It comes back fast.' : m.cd >= 6 ? 'It is slow to come back.' : ''
-  return `${SHAPE_LINE[m.shape][m.reach] ?? ''} ${second}`.trim()
+  const splash = m.splash ? 'It splashes the foes around where it lands.' : ''
+  return `${SHAPE_LINE[m.shape][m.reach] ?? ''} ${splash || second}`.trim()
 }

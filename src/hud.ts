@@ -10,7 +10,7 @@ import { learnable, moveLine, movesFor, reachWord } from './moves'
 import { INTROS, OLD_INTRO, introKey } from './intros'
 import { CATALOG, SLOTS, decorDef } from './decor'
 import { CUSTOM_MAX, CUSTOM_MIN, DEX_MILESTONES, EXPEDITIONS, LAMPS, REACH, WEATHER_TYPES, Weather, BALLS, DESTINATIONS, GUIDE_DEX, RESTORE, STONES, TASK_HOURS, berryExp, LogEntry, BOND_FOR_FRIENDSHIP, Ball, DAYCARE_EVERY, DECOR_LOVES, Evolution, FOODS, GROWTH, Game, HABITATS, HABITAT_HOURS, Habitat, ISLANDS, IslandId, JOBS, JobId, Mon, PARTY_MAX, Role, aStone, expToNext, jobEvery, stoneName, MAX_LEVEL, taskIsland, landmarkName } from './game'
-import { shop } from './shop'
+import { shop, shopWallet } from './shop'
 
 const BASE = import.meta.env.BASE_URL
 export const portraitUrl = (dex: number, emo = 'Normal') => `${BASE}sprites/${String(dex).padStart(4, '0')}/${emo}.png`
@@ -319,6 +319,10 @@ export interface HudHandlers {
   visit: (id: string) => void
   /** Host a co-op dungeon and invite this friend into it. */
   inviteDungeon?: (id: string) => void
+  /** Friends' invites still open (each for a minute), and answering one. */
+  invites?: () => { id: number; from: string; where: string }[]
+  joinInvite?: (id: number) => void
+  dropInvite?: (id: number) => void
   gift: (friendId: string, friendName: string, kind: 'mon' | 'egg' | 'item', ref: string) => void
   /** Trading (stage 8): offer, accept with one of yours, decline or take back; the pier's sailor. */
   trades?: () => Trade[]
@@ -1081,7 +1085,9 @@ export class Hud {
   private overlay = ''
   private renderSheet() {
     this.overlay = ''
-    const title = this.h.friendMode && this.tab === 'island' ? 'Friend Island' : TABS.find(([id]) => id === this.tab)![1]
+    let title = this.h.friendMode && this.tab === 'island' ? 'Friend Island' : TABS.find(([id]) => id === this.tab)![1]
+    // the shop's wallet rides in its title bar, so the whole shop fits one screen (Paul, 2026-12-07)
+    if (this.tab === 'shop') title += shopWallet(this.game)
     const subs = this.subsFor(this.tab)
     const cur = this.subOf(this.tab)
     const count = (id: string) => {
@@ -1840,7 +1846,17 @@ export class Hud {
     const join = !this.h.friendMode && this.h.cloud.state() === 'ready'
       ? `<form class="inline-form" data-form="fjoin"><input class="px-input" name="code" maxlength="4" placeholder="Friend Island code" autocomplete="off" spellcheck="false" /><button class="px-btn small">Join</button></form>`
       : ''
-    return fly + join + this.friendsBody()
+    return this.invitesHtml() + fly + join + this.friendsBody()
+  }
+  /** Friends' invites, at the top of the page for a minute each (Paul, 2026-12-07), so a missed pop-up costs nothing. */
+  private invitesHtml() {
+    const free = !this.game.inSession
+    return (this.h.invites?.() ?? [])
+      .map(
+        (i) =>
+          `<div class="fc-invite"><p>${esc(i.from)} invited you into ${esc(i.where)}.</p><div class="row-actions"><button class="px-btn small primary" data-joininv="${i.id}" ${free ? '' : 'disabled'}>Join</button><button class="px-btn small" data-dropinv="${i.id}">Not now</button></div></div>`,
+      )
+      .join('')
   }
   private friendsBody() {
     const c = this.h.cloud
@@ -1886,7 +1902,7 @@ export class Hud {
         return `<div class="friend-card${f.studying ? ' live' : ''}">
           <div class="fc-top">
             <span class="fc-face">${lead ? `<img src="${portraitUrl(lead.dex)}" alt="" />` : ''}</span>
-            <div class="fc-id"><p><strong>${esc(f.name)}</strong></p><p class="hint">${status}</p><p class="hint">@${esc(f.handle)}${f.dexCount ? ` · Pokédex ${f.dexCount}` : ''}</p></div>
+            <div class="fc-id"><p><strong>${esc(f.name)}</strong></p><p class="hint">${status}</p><p class="hint">@${esc(f.handle)}</p>${f.dexCount ? `<p class="hint">${f.dexCount} in the Pokédex</p>` : ''}</div>
             <div class="mini-party">${party}</div>
           </div>
           <div class="row-actions">${main}${free ? `<button class="px-btn small" data-fmore="${f.id}">${open ? 'Less' : 'More'}</button>` : ''}</div>
@@ -2034,6 +2050,10 @@ export class Hud {
     if (visitId) return this.h.visit(visitId)
     const dgId = at('dginvite')
     if (dgId) return this.h.inviteDungeon?.(dgId)
+    const joinInv = at('joininv')
+    if (joinInv) return this.h.joinInvite?.(Number(joinInv))
+    const dropInv = at('dropinv')
+    if (dropInv) return this.h.dropInvite?.(Number(dropInv))
     const sendto = at('sendto')
     if (sendto) {
       this.sendTo = this.sendTo === sendto ? null : sendto

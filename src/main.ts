@@ -8,7 +8,6 @@ import { CATALOG, EXTRA_ART, EXTRA_DEFS, SLOTS, decorDef } from './decor'
 import { FRIEND_DECOR, friendDecorArt } from './friend-decor'
 import { BALLS, Ball, CASTFORM, CASTFORM_HOURS, DESTINATIONS, FOODS, FRIEND_SLOTS, Find, GUIDE_DEX, LAMPS, MEW_ODDS, REACH, WISHES, WISH_ODDS, isMeteorWeek, isNightHour, seasonOf, Game, GameEvent, RESTORE, dayKey, HABITATS, Haul, ISLANDS, JOBS, DUNGEON_NUDGE, MAX_SESSION, Mon, RARE_LONG, Role, Roster, STONES, Weather, Wild, aStone, loadSave, stoneName, landmarkName } from './game'
 import { CRATER_SPOT, DRAWN_LANDMARKS, LANDMARK_SPOTS, craterArt, drawnLandmark, landmarkArt, spotOf } from './landmarks'
-import { HABITAT_SPOTS } from './habitats'
 import { CatchAnim } from './catch'
 import { Intro } from './intro'
 import { Tour, blackScreen, liftBlack, runPrologue } from './tutorial'
@@ -17,7 +16,7 @@ import type { BubbleKind } from './scene'
 import { createArrange, decorAt, type DecorPlace } from './arrange'
 import { FRIEND_ROOM_MAX, connectFriendRoom, type FriendRoom, type IslandState, type Member } from './friend-net'
 import { CURSOR } from './cursors'
-import { H, SEA_ROCKS, W, seaCss, seaEdge, useIsland, useSeason } from './island'
+import { H, W, islandName, seaCss, seaEdge, useIsland, useSeason } from './island'
 import { loadNature } from './nature'
 import { PresenceHandlers, enableIdleDetection, startIdleDetection } from './presence'
 import { applyVolume, audioState, initAudio, listenIn, musicTrack, sfx, syncMusic, wantsMusic, type SfxName } from './audio'
@@ -358,9 +357,12 @@ function announceTide() {
 }
 /** Home Island's landmarks (L1), ruined or restored; the lighthouse glows when a Generator keeps it lit. */
 function syncLandmarks(hideHut = false) {
-  if (friendMode) return scene.setLandmarks([])
-  if (game.save.island === 'ember') return scene.setLandmarks([{ ...CRATER_SPOT, art: craterArt() }])
-  if (game.save.island !== 'home') return scene.setLandmarks([])
+  // the island on screen, not the save's: sailing changes save.island at once while this island
+  // is still sliding away, which flashed Home's lighthouse onto Frost Isle (Paul, 2026-12-07)
+  const here = islandName()
+  if (friendMode || here === 'sky') return scene.setLandmarks([])
+  if (here === 'ember') return scene.setLandmarks([{ ...CRATER_SPOT, art: craterArt() }])
+  if (here !== 'home') return scene.setLandmarks([])
   const next = game.nextLandmark
   const ready = !!next && game.restoreProgress(next.id).ready
   scene.setLandmarks(
@@ -430,7 +432,7 @@ function nearestLand(p: { x: number; y: number }) {
 function landmarkAt(x: number, y: number) {
   // the Friend Island keeps save.island as home, so it needs its own check (Paul, 2026-12-04:
   // the lighthouse could still be tapped up there)
-  if (friendMode || game.save.island !== 'home') return null
+  if (friendMode || islandName() !== 'home') return null
   for (const r of RESTORE) {
     if (!drawnLandmark(r.id, game.restored(r.id))) continue
     const s = spotOf(r.id, game.save.hutAt)
@@ -630,11 +632,11 @@ async function placeWild(w: Wild, arrive: boolean) {
   const sp0 = game.species(w.dex)
   const home =
     (sp0?.needs === 'cave' || types.includes('ghost') || types.includes('dark')) && scene.hasHabitat('cave')
-      ? { ...HABITAT_SPOTS.cave, y: HABITAT_SPOTS.cave.y - 2 }
+      ? { ...scene.habitatAt('cave')!, y: scene.habitatAt('cave')!.y - 2 }
       : types.includes('water') && scene.hasHabitat('pond')
-        ? HABITAT_SPOTS.pond
+        ? scene.habitatAt('pond')!
         : (types.includes('rock') || types.includes('ground')) && scene.hasHabitat('rocks')
-          ? HABITAT_SPOTS.rocks
+          ? scene.habitatAt('rocks')!
           : null
   if (home) {
     // it climbs out of the pond, or out from behind the rocks
@@ -684,7 +686,7 @@ function syncSea() {
   if (visitData || friendMode) return
   // each gets its own spot, at least a little way from the others
   // the sea rocks count as taken, so nothing floats against them
-  const taken: { x: number; y: number }[] = (SEA_ROCKS[game.save.island] ?? SEA_ROCKS.home).map(([x, y]) => ({ x, y: y - 6 }))
+  const taken: { x: number; y: number }[] = scene.island.rocks.map(([x, y]) => ({ x, y: y - 6 }))
   const spot = (id: string) => {
     const p = scene.seaSpot(id, taken)
     taken.push(p)
@@ -1077,23 +1079,62 @@ async function inviteFriendIsland(friendId: string, name: string) {
   if (r !== 'ok') return hud.toast(r === 'too many' ? 'Too many invites today.' : r === 'not friends' ? 'You can only invite friends.' : r)
   hud.toast(`Invited ${name}. They'll see it at their next break.`, true)
 }
-/** During a break, check for a friend's invite and offer to join. */
+/**
+ * Invites wait on the Friends page for a minute, so missing the pop-up costs nothing (Paul,
+ * 2026-12-07). Each is kept from when this island first saw it; "Not now" clears it at once.
+ */
+const INVITE_TTL = 60_000
+const invites = new Map<number, cloud.DungeonInvite & { seen: number }>()
+function liveInvites() {
+  const now = Date.now()
+  let gone = false
+  for (const [id, inv] of invites)
+    if (now - inv.seen > INVITE_TTL) {
+      invites.delete(id)
+      gone = true
+    }
+  if (gone) hud.refreshSheet()
+  return [...invites.values()]
+}
+function joinInvite(id: number) {
+  const inv = invites.get(id)
+  if (!inv) return hud.toast('That invite ran out.')
+  if (game.inSession) return hud.toast('Join at your break.')
+  invites.delete(id)
+  void cloud.clearDungeonInvite(id)
+  if (inv.dungeon === 'friend-island') flyToFriendIsland(inv.code)
+  else enterDungeon(`${import.meta.env.BASE_URL}dungeon.html?room=${inv.code}`)
+}
+function dropInvite(id: number) {
+  invites.delete(id)
+  void cloud.clearDungeonInvite(id)
+  hud.refreshSheet()
+}
+/** During a break, check for friends' invites: each goes on the Friends page, and the newest pops up. */
 async function checkInvites() {
+  liveInvites()
   if (game.inSession || !game.hasStarter || game.save.tutorial !== 'done' || !cloud.hasStage7()) return
+  let fresh: (typeof invites extends Map<number, infer V> ? V : never) | null = null
   for (const inv of await cloud.dungeonInvites()) {
-    if (offered.has(inv.id)) continue
+    // a server more than a few minutes off still works: the minute counts from when it arrived here
+    if (offered.has(inv.id) || Date.now() - inv.sent > 5 * 60_000) continue
     offered.add(inv.id)
-    mailIn({ kind: 'invite', from: inv.from, text: `${inv.from} invited you into ${dungeonName(inv.dungeon)}.`, read: true })
-    hud.say({
-      dex: lead(),
-      text: `${inv.from} invited you into ${dungeonName(inv.dungeon)}.`,
-      actions: [
-        { label: 'Join', primary: true, run: () => (void cloud.clearDungeonInvite(inv.id), inv.dungeon === 'friend-island' ? flyToFriendIsland(inv.code) : enterDungeon(`${import.meta.env.BASE_URL}dungeon.html?room=${inv.code}`)) },
-        { label: 'Not now', run: () => void cloud.clearDungeonInvite(inv.id) },
-      ],
-    })
-    break
+    const kept = { ...inv, seen: Date.now() }
+    invites.set(inv.id, kept)
+    fresh ??= kept
   }
+  if (!fresh) return
+  hud.refreshSheet()
+  const inv = fresh
+  mailIn({ kind: 'invite', from: inv.from, text: `${inv.from} invited you into ${dungeonName(inv.dungeon)}.`, read: true })
+  hud.say({
+    dex: lead(),
+    text: `${inv.from} invited you into ${dungeonName(inv.dungeon)}. It waits on the Friends page for a minute.`,
+    actions: [
+      { label: 'Join', primary: true, run: () => joinInvite(inv.id) },
+      { label: 'Not now', run: () => dropInvite(inv.id) },
+    ],
+  })
 }
 /** Into a dungeon: in this tab normally, or a new full tab while the island is popped out (the small window stays). */
 function enterDungeon(url: string) {
@@ -1306,6 +1347,8 @@ function startFriendRoom() {
     }
     if (isNew) {
       greet(peer)
+      // arriving while they focus: you join their session
+      if (m.focusUntil) focusWith(m.name, m.focusUntil, m.focusLen)
       hud.toast(friendHost ? `${m.name} flew up to your island.` : m.host ? `You're on ${m.name}'s Friend Island.` : `${m.name} is here too.`)
       game.note('friend', friendHost ? `${m.name} came to your Friend Island.` : m.host ? `Visited ${m.name}'s Friend Island.` : `Met ${m.name} on a Friend Island.`)
       if (friendHost) {
@@ -1334,22 +1377,7 @@ function startFriendRoom() {
       return void after(4, flyHome)
     }
     if (n.kind === 'bye') return leftRoom(peer)
-    if (n.kind === 'focus' && m && n.until && !game.inSession) {
-      const left = Math.round((n.until - Date.now()) / 1000)
-      if (left < 5 * 60) return
-      // focus together: your session ends when theirs does (Paul: "one shared timer")
-      hud.ask(
-        {
-          dex: m.party[0]?.dex ?? lead(),
-          text: `${m.name} started focusing for ${fmtMinutes(Math.round((n.len ?? left) / 60))}. Focus together?`,
-          actions: [
-            { label: 'Focus together', primary: true, run: () => (askNotify(), game.startSession(left)) },
-            { label: 'Not now', run: () => {} },
-          ],
-        },
-        'island',
-      )
-    }
+    if (n.kind === 'focus' && m && n.until) focusWith(m.name, n.until, n.len)
   })
   room.onPeerLeave((peer) => leftRoom(peer))
   greet()
@@ -1370,6 +1398,19 @@ function startFriendRoom() {
       after(4, flyHome)
     }, 40000)
 }
+/**
+ * Someone up here started a session, so it starts for you too, ending when theirs does (Paul,
+ * 2026-12-07: "if one person starts it it starts for both people"). It used to ask first. Under
+ * a minute left is not worth joining; a session you are already in is left alone.
+ */
+function focusWith(name: string, until: number, len?: number) {
+  if (game.inSession || catching || arrange?.active) return
+  const left = Math.round((until - Date.now()) / 1000)
+  if (left < 60) return
+  hud.dropAsks()
+  game.startSession(left)
+  hud.toast(`${name} started a session, so you're focusing together for ${fmtMinutes(Math.round((len ?? left) / 60))}.`, true)
+}
 function leftRoom(peer: string) {
   const m = members.get(peer)
   if (!m) return
@@ -1384,9 +1425,10 @@ function leftRoom(peer: string) {
 }
 /** Friends' parties walk around up here, each Pokémon with its trainer's name (tap to see whose). */
 async function syncMembers() {
-  const want = [...members.values()].flatMap((m) => m.party.slice(0, 3).map((p, i) => ({ key: `${m.name}:${i}`, owner: m.name, ...p })))
+  // keyed by the peer, not the name, so two trainers with the same name both show (2026-12-07)
+  const want = [...members.entries()].flatMap(([peer, m]) => m.party.slice(0, 3).map((p, i) => ({ key: `${peer}:${i}`, owner: m.name, ...p })))
   for (const c of scene.creatures)
-    if (c.visitor && !want.some((w) => w.owner === c.visitor && c.memberKey === w.key && c.sp.dex === dex4(w.dex))) scene.remove(c)
+    if (c.visitor && !want.some((w) => c.memberKey === w.key && c.sp.dex === dex4(w.dex))) scene.remove(c)
   for (const w of want) {
     if (scene.creatures.some((c) => c.memberKey === w.key && c.sp.dex === dex4(w.dex))) continue
     const sp = await ensure(w.dex)
@@ -1560,7 +1602,8 @@ function finishMythCatch(c: Creature, caught: boolean) {
 function currentScene(): cloud.Scene5 {
   const slots = Object.fromEntries(Object.entries(game.save.decor.slots).filter(([, v]) => v)) as Record<string, string>
   // where each decoration stands (arrange mode); servers before stage 9 drop it, and friends then see the default spots
-  const pos = Object.fromEntries(Object.entries(game.save.decor.pos ?? {}).filter(([k]) => slots[k]))
+  // and where each habitat was moved to (`hab:<id>`, 2026-12-07)
+  const pos = Object.fromEntries(Object.entries(game.save.decor.pos ?? {}).filter(([k]) => slots[k] || (k.startsWith('hab:') && game.save.habitats.includes(k.slice(4) as never))))
   return { island: game.save.island, habitats: game.save.habitats, decor: slots, pos }
 }
 /** Friends studying now: their Pokémon visit, and you study together (double shells, better odds). */
@@ -1800,7 +1843,7 @@ async function sendGift(friendId: string, friendName: string, kind: cloud.GiftKi
 /** The read-only view of a friend's island. */
 async function bootVisit(v: cloud.FriendScene & { id: string }) {
   scene.hour = clockHour()
-  scene.setHabitats(v.scene.habitats.filter((h) => ['grass', 'rocks', 'pond', 'cave', 'spring'].includes(h)) as never)
+  scene.setHabitats(v.scene.habitats.filter((h) => ['grass', 'rocks', 'pond', 'cave', 'spring'].includes(h)) as never, v.scene.pos ?? {})
   scene.setDecor(v.scene.decor, v.scene.pos)
   for (const p of v.party) {
     try {
@@ -2298,7 +2341,8 @@ function onGame(e: GameEvent) {
       break
     case 'habitat':
       cloud.publishScene(currentScene())
-      scene.setHabitats(game.save.habitats)
+      scene.setHabitats(game.save.habitats, game.save.decor.pos ?? {})
+      arrange?.settle()
       hud.toast(`${HABITATS.find((h) => h.id === e.id)!.name} built.`)
       game.note('other', `Built the ${HABITATS.find((h) => h.id === e.id)!.name.toLowerCase()}.`)
       break
@@ -3049,6 +3093,9 @@ async function boot() {
       },
       friendRoom: () => (friendMode ? { code: friendRoomCode ?? myRoomCode(), host: friendHost, hostName, members: [...members.values()].map((m) => m.name) } : null),
       inviteFriendIsland: (id, name) => void inviteFriendIsland(id, name),
+      invites: () => liveInvites().map((i) => ({ id: i.id, from: i.from, where: dungeonName(i.dungeon) })),
+      joinInvite,
+      dropInvite,
       joinFriendIsland: (code) => flyToFriendIsland(code),
       arrange: () => arrange.open(),
       islandArrow,
@@ -3279,7 +3326,9 @@ async function boot() {
   else scene.setDecor(game.save.decor.slots, game.save.decor.pos)
   syncLandmarks()
   scene.festival = game.festival
-  scene.setHabitats(friendMode ? [] : game.save.habitats)
+  scene.setHabitats(friendMode ? [] : game.save.habitats, game.save.decor.pos ?? {})
+  // nothing left standing on top of anything else, landmarks included (2026-12-07)
+  if (!friendMode && !visitData) arrange.settle()
   scene.setBait(friendMode ? null : game.save.bait)
   void placeGuardian()
   game.hour = () => hourOverride ?? clockHour()
@@ -3300,7 +3349,7 @@ async function boot() {
     void refreshFriends()
     setInterval(() => void refreshFriends(), 120_000)
     setInterval(() => void takeGifts(), 300_000)
-    setInterval(() => void checkInvites(), 20_000)
+    setInterval(() => void checkInvites(), 12_000)
   })
   syncSleep(true)
   buildDebug()
@@ -3376,6 +3425,9 @@ window.__island = {
   replayIntro: () => startIntro(),
   cheat: (id: string) => cheat(id),
   scene,
+  get arrange() {
+    return arrange
+  },
   /** Advance the island by `sec` seconds of simulation (not the focus clock). */
   step: (sec: number) => {
     for (let t = 0; t < sec; t += 1 / 30) {

@@ -3,7 +3,7 @@
 // palette. The tall grass habitat reuses the island's tuft drawing in scene.ts.
 import type { Habitat } from './game'
 import { caveMound, dungeonDoor } from './buildings'
-import { PAL, islandName, onIsland } from './island'
+import { PAL, islandName, onIsland, paintTallGrass } from './island'
 import { piece } from './nature'
 import { Pix, bayer, hash2, hex } from './pixel'
 
@@ -14,6 +14,12 @@ export const HABITAT_SPOTS: Record<Habitat, { x: number; y: number; r: number }>
   grass: { ...onIsland(146, 92), r: 9 },
   cave: { ...onIsland(66, 118), r: 9 },
   spring: { ...onIsland(118, 84), r: 13 }, // Ember Cove's hot spring, where the pond would be
+}
+
+/** Where a habitat stands: where it was moved to (kept as `hab:<id>` with the decorations), else its fixed spot. */
+export const habitatSpot = (id: Habitat, pos?: Record<string, { x: number; y: number }>) => {
+  const at = pos?.[`hab:${id}`]
+  return at ? { ...HABITAT_SPOTS[id], x: at.x, y: at.y } : HABITAT_SPOTS[id]
 }
 
 export interface HabitatArt {
@@ -112,7 +118,7 @@ function rocks(): HabitatArt {
 
 /** A rocky mound with a dark mouth: the cave (opens at 10 focused hours). */
 function cave(): HabitatArt {
-  return caveMound() // repainted in buildings.ts (2026-12-01)
+  return caveMound(islandName() === 'frost') // repainted in buildings.ts (2026-12-01)
 }
 
 const cache: Partial<Record<Habitat, HabitatArt>> = {}
@@ -142,4 +148,37 @@ export function baitArt(food: string) {
 /** The dungeon gate: a stone doorway cut into the cliff beside the pier steps, with stairs going down. */
 export function paintGate(): { img: HTMLCanvasElement; ax: number; ay: number } {
   return dungeonDoor() // repainted in buildings.ts (2026-12-01)
+}
+
+/**
+ * The tall grass habitat as one picture, for arrange mode's ghost while you drag it (the island
+ * itself draws it as swaying tufts). The same oval of tufts, shorter at the rim.
+ */
+let grassGhost: HabitatArt | null = null
+export function grassHabitatArt(): HabitatArt {
+  if (grassGhost) return grassGhost
+  const tall = paintTallGrass()
+  const r = HABITAT_SPOTS.grass.r
+  const rx = r + 2
+  const ry = r * 0.6 + 2
+  const w = Math.ceil(rx * 2 + tall.width + 2)
+  const h = Math.ceil(ry * 2 + tall.height + 2)
+  const c = document.createElement('canvas')
+  c.width = w
+  c.height = h
+  const g = c.getContext('2d')!
+  const cx = w / 2
+  const cy = h - ry - 2
+  let row = 0
+  for (let y = -ry; y <= ry; y += 4, row++)
+    for (let x = -rx + (row % 2) * 5; x <= rx; x += 9) {
+      const d = (x / rx) ** 2 + (y / ry) ** 2
+      if (d > 1) continue
+      const cut = Math.round(2 + Math.max(0, (Math.sqrt(d) - 0.55) / 0.45) * 9)
+      const px = Math.round(cx + x - (tall.width >> 1))
+      const py = Math.round(cy + y - tall.height + 1)
+      g.drawImage(tall, 0, 0, tall.width, tall.height - cut, px, py + cut, tall.width, tall.height - cut)
+    }
+  grassGhost = { img: c, ax: Math.round(cx), ay: Math.round(cy), flat: false }
+  return grassGhost
 }

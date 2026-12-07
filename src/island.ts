@@ -219,13 +219,89 @@ export interface IslandLayout {
   walkable: (x: number, y: number) => boolean
   blockers: { x: number; y: number; r: number }[] // decorations, kept clear
   shoreline: { x: number; y: number }[] // foam pixels, just outside the footprint
+  /** The small rocks in the shallows that were drawn, clear of this island's shore. */
+  rocks: [number, number][]
+  /** The Friend Island's spring and the waterfall off its front edge (2026-12-07); the scene animates the fall. */
+  fall?: SkyFall
+}
+export interface SkyFall {
+  pool: { x: number; y: number; rx: number; ry: number }
+  /** the stream's columns, x0 to x1 inclusive */
+  x0: number
+  x1: number
+  /** the lowest lawn row at the stream (the lip), and the rock's tip under it, per column */
+  lip: number[]
+  tip: number[]
+}
+/** The waterfall's water, lit from the top left; its darkest tone is its own outline. */
+export const FALL_WATER = { dark: '#5a8ec8', mid: '#8ccaf2', light: '#bfe6fc', foam: '#f4fbff' }
+
+/**
+ * Something that stands on the lawn and is drawn over the ground: a circle at its ground point
+ * (the old way, for spots kept free) or the box its picture covers, in window pixels.
+ */
+export type Clear = { x: number; y: number; r: number } | { x0: number; y0: number; x1: number; y1: number }
+const isBox = (c: Clear): c is { x0: number; y0: number; x1: number; y1: number } => 'x0' in c
+
+/** The opaque pixels of a ground particle, as offsets from its top-left. */
+const SHAPES = new Map<string, [number, number][]>()
+function shapeOf(name: string, im: ImageData) {
+  let s = SHAPES.get(`${islandId}:${name}`)
+  if (s) return s
+  s = []
+  for (let y = 0; y < im.height; y++) for (let x = 0; x < im.width; x++) if (im.data[(y * im.width + x) * 4 + 3] > 40) s.push([x, y])
+  SHAPES.set(`${islandId}:${name}`, s)
+  return s
+}
+
+/**
+ * The ground's tufts and small flowers (Paul, 2026-12-07: "a lot of visual bugs with the flowers").
+ * Each one is checked as its whole picture, not just the point it stands on: every painted pixel
+ * has to sit on lawn (never the sand rim or the cliff), clear of every box something stands in
+ * (tall grass, the cave, rocks, decorations, the tree) and clear of the particles already placed,
+ * so nothing is half hidden, half over the edge or stacked on another.
+ */
+function groundScatter(p: Pix, lawn: (x: number, y: number) => boolean, clear: Clear[], rnd: () => number, area: [number, number, number, number]) {
+  const placed: [number, number, number, number][] = []
+  const hit = (a: [number, number, number, number], b: [number, number, number, number]) => a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3]
+  return (names: string[], n: number, pad: number) => {
+    let k = 0
+    for (let tries = 0; tries < 2500 && k < n; tries++) {
+      const x = Math.round(area[0] + rnd() * (area[1] - area[0]))
+      const y = Math.round(area[2] + rnd() * (area[3] - area[2]))
+      const name = names[k % names.length]
+      const im = particle(name)
+      const x0 = x - (im.width >> 1)
+      const y0 = y - im.height + 1
+      const shape = shapeOf(name, im)
+      if (!shape.length) continue
+      let bx0 = Infinity, by0 = Infinity, bx1 = -Infinity, by1 = -Infinity
+      for (const [dx, dy] of shape) {
+        bx0 = Math.min(bx0, x0 + dx)
+        by0 = Math.min(by0, y0 + dy)
+        bx1 = Math.max(bx1, x0 + dx + 1)
+        by1 = Math.max(by1, y0 + dy + 1)
+      }
+      const box: [number, number, number, number] = [bx0 - pad, by0 - pad, bx1 + pad, by1 + pad]
+      // every corner of the picture and its ground point, a little way in from the rim
+      const m = 2 + pad
+      const pts = [[bx0 - m, by1], [bx1 + m, by1], [bx0 - m, by0 - m], [bx1 + m, by0 - m], [x, by1 + m], [(bx0 + bx1) >> 1, by0 - m]]
+      if (!pts.every(([px, py]) => lawn(px, py))) continue
+      if (!shape.every(([dx, dy]) => lawn(x0 + dx, y0 + dy))) continue
+      if (clear.some((c) => (isBox(c) ? hit(box, [c.x0 - 1, c.y0 - 1, c.x1 + 1, c.y1 + 1]) : Math.hypot(x - c.x, (y - c.y) * 1.4) < c.r * 0.75 + pad))) continue
+      if (placed.some((q) => hit(box, q))) continue
+      blit(p, im, x0, y0)
+      placed.push(box)
+      k++
+    }
+  }
 }
 
 /**
  * `keepClear`: spots where decorations, habitats and landmarks stand (in window pixels), so the
  * ground's tufts and flowers stay off them.
  */
-export function buildIsland(keepClear: { x: number; y: number; r: number }[] = []): IslandLayout {
+export function buildIsland(keepClear: Clear[] = []): IslandLayout {
   if (islandId === 'sky') return buildSky(keepClear)
   groundTiles()
   const top = new Uint8Array(W * H)
@@ -344,27 +420,31 @@ export function buildIsland(keepClear: { x: number; y: number; r: number }[] = [
     }
 
   // ---------- grass particles: Flurmimon's tufts and small flowers, placed on purpose ----------
-  // on open lawn away from everything that stands there
-  const busy = [...keepClear, { ...tree, r: 26 }, { ...bush, r: 12 }, { ...lantern, r: 8 }, { x: grassPatch.x, y: grassPatch.y, r: grassPatch.r + 8 }]
-  const open = (x: number, y: number, pad = 0) => T(x, y) && edge[y * W + x] > 7 + pad && !busy.some((b) => Math.hypot(x - b.x, (y - b.y) * 1.4) < b.r * 0.75 + pad)
+  // on open lawn, clear of everything that stands there (see groundScatter)
+  const sandAt = (x: number, y: number) => {
+    const beach = Math.max(0, (y - 92) / 40) * Math.max(0, (x - 100) / 80)
+    return 2.2 + noise(x / 9, y / 9, 7) * 2.6 + beach * 7
+  }
+  const lawn = (x: number, y: number) => T(x, y) && edge[y * W + x] > sandAt(x, y) + 2
+  const busy: Clear[] = [
+    ...keepClear,
+    { x0: tree.x - 26, y0: tree.y - 58, x1: tree.x + 26, y1: tree.y + 5 },
+    { x0: bush.x - 15, y0: bush.y - 18, x1: bush.x + 15, y1: bush.y + 4 },
+    { x0: lantern.x - 5, y0: lantern.y - 18, x1: lantern.x + 6, y1: lantern.y + 3 },
+    // the tall grass and the tufts' height above their roots
+    { x0: grassPatch.x - grassPatch.r - 9, y0: grassPatch.y - grassPatch.r * 0.6 - 20, x1: grassPatch.x + grassPatch.r + 9, y1: grassPatch.y + grassPatch.r * 0.6 + 4 },
+    { x0: dock.x - 2, y0: dock.y0 - 8, x1: dock.x + dock.w + 2, y1: dock.y1 },
+  ]
   let seed = 3
   const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647
-  const scatter = (names: string[], n: number, pad: number) => {
-    for (let k = 0, tries = 0; tries < 1500 && k < n; tries++) {
-      const x = Math.round(24 + rnd() * 192)
-      const y = Math.round(40 + rnd() * 108)
-      if (!open(x, y, pad)) continue
-      const im = particle(names[k % names.length])
-      blit(p, im, x - (im.width >> 1), y - im.height + 1)
-      k++
-    }
-  }
+  const scatter = groundScatter(p, lawn, busy, rnd, [24, 216, 40, 148])
   const warm = currentSeason === 'autumn' && islandId === 'home'
-  scatter(['tuft'], 30, 0)
+  // flowers first, then the low grass fills what is left, so a crowded island keeps its flowers
   if (islandId === 'home') {
+    scatter(warm ? ['leaves-orange', 'leaves-heap'] : ['flower1', 'flower3', 'flower0'], 3, 2)
     scatter(warm ? ['small3', 'small5', 'small0'] : ['small0', 'small1', 'small2', 'small3', 'small4', 'small5'], 14, 1)
-    scatter(warm ? ['leaves-orange', 'leaves-heap'] : ['flower1', 'flower3', 'flower0'], 3, 4)
   }
+  scatter(['tuft'], 30, 0)
 
   // ---------- the water's layers (after Kimo's water thread, 2026-11-18) ----------
   // water uses a few fixed tones and each layer swaps one for another, never blends
@@ -539,8 +619,22 @@ export function buildIsland(keepClear: { x: number; y: number; r: number }[] = [
   }
 
   // ---------- rocks in the shallows: Flurmimon's small rocks with their foam rim ----------
+  // each rock and its foam rim has to sit in open water, a few pixels off this island's own shore
+  // (Paul, 2026-12-07: on Ember Cove the north-east rock sat on the cliff, because the crater's
+  // shoulder reaches further out than Home does)
   const seaRock = pixels(islandId === 'frost' ? 'rock-s4' : 'rock-snow-s')
-  for (const [x, y] of SEA_ROCKS[islandId] ?? SEA_ROCKS.home) blit(p, seaRock, x - (seaRock.width >> 1), y - seaRock.height + 1)
+  const rocks: [number, number][] = []
+  for (const [x, y] of SEA_ROCKS[islandId] ?? SEA_ROCKS.home) {
+    const x0 = x - (seaRock.width >> 1)
+    const y0 = y - seaRock.height + 1
+    let clear = true
+    for (let yy = y0 - 3; yy <= y + 3 && clear; yy++)
+      for (let xx = x0 - 3; xx < x0 + seaRock.width + 3 && clear; xx++)
+        if (xx < 0 || yy < 0 || xx >= W || yy >= H || footprint[yy * W + xx]) clear = false
+    if (!clear) continue
+    blit(p, seaRock, x0, y0)
+    rocks.push([x, y])
+  }
 
   // shoreline pixels for the animated foam
   const shoreline: { x: number; y: number }[] = []
@@ -582,7 +676,7 @@ export function buildIsland(keepClear: { x: number; y: number; r: number }[] = [
       fp.data[j + 3] = 255
     }
 
-  return { base: p.toCanvas(), floatBase: fp.toCanvas(), top, edge, footprint, grassPatch, tree, bush, dock, lantern, boat, walkable, blockers, shoreline }
+  return { base: p.toCanvas(), floatBase: fp.toCanvas(), top, edge, footprint, grassPatch, tree, bush, dock, lantern, boat, walkable, blockers, shoreline, rocks }
 }
 
 // ---------- the Friend Island (2026-11-30) ----------
@@ -603,7 +697,7 @@ function paintCloud(p: Pix, cx: number, cy: number, k: number, top?: Uint8Array)
       p.set(x, y, under ? hex('#f3d2e2') : lit ? hex('#ffffff') : hex('#fdeef4'))
     }
 }
-function buildSky(keepClear: { x: number; y: number; r: number }[]): IslandLayout {
+function buildSky(keepClear: Clear[]): IslandLayout {
   groundTiles()
   const top = new Uint8Array(W * H)
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) top[y * W + x] = inTop(x, y) ? 1 : 0
@@ -720,21 +814,68 @@ function buildSky(keepClear: { x: number; y: number; r: number }[]): IslandLayou
     }
 
   const tree = { x: 82, y: 62 }
-  const busy = [...keepClear, { ...tree, r: 26 }]
-  const open = (x: number, y: number, pad = 0) => T(x, y) && edge[y * W + x] > 7 + pad && !busy.some((b) => Math.hypot(x - b.x, (y - b.y) * 1.4) < b.r * 0.75 + pad)
-  const scatter = (names: string[], n: number, pad: number) => {
-    for (let k = 0, tries = 0; tries < 1500 && k < n; tries++) {
-      const x = Math.round(20 + rnd() * 200)
-      const y = Math.round(34 + rnd() * 90)
-      if (!open(x, y, pad)) continue
-      const im = particle(names[k % names.length])
-      blit(p, im, x - (im.width >> 1), y - im.height + 1)
-      k++
+  // ---------- the spring and the waterfall (Paul, 2026-12-07: "a waterfall falling off the friend island") ----------
+  // a small spring pool on the front right of the lawn, a short stream to the lip, and the water
+  // running down the rock face; the scene animates the falling part and the mist below
+  // the pool sits right at the lip and spills over it, so there is no long channel across the lawn
+  const pool = { x: 178, y: 102, rx: 10, ry: 5 }
+  const fx0 = 175 // the fall is seven columns wide; the stream on the lawn is the middle five
+  const fx1 = 181
+  const lip: number[] = []
+  const tip: number[] = []
+  for (let x = fx0; x <= fx1; x++) {
+    lip.push(bottom[x])
+    tip.push(bottom[x] + depthAt[x])
+  }
+  {
+    const Wd = hex(FALL_WATER.dark)
+    const Wm = hex(FALL_WATER.mid)
+    const Wl = hex(FALL_WATER.light)
+    const Wf = hex(FALL_WATER.foam)
+    const stone = rockLight
+    const stoneMid = PAL.earth
+    const stoneDark = PAL.earthDark
+    // the stream from the pool's front to the lip, with a stone bank either side
+    for (let x = fx0; x <= fx1; x++)
+      for (let y = pool.y + 2; y <= bottom[x]; y++) {
+        const bank = x === fx0 || x === fx1
+        p.set(x, y, bank ? (x === fx0 ? stone : stoneDark) : x === fx0 + 1 ? Wl : Wm)
+      }
+    // the pool: a ring of pale stones (shadowed on its far side), then water, a little deeper in
+    // the middle, with the rim's shadow on the water's top edge and a glint
+    for (let y = pool.y - pool.ry - 2; y <= pool.y + pool.ry + 2; y++)
+      for (let x = pool.x - pool.rx - 2; x <= pool.x + pool.rx + 2; x++) {
+        const d = ((x - pool.x) / (pool.rx + 1.6)) ** 2 + ((y - pool.y) / (pool.ry + 1.6)) ** 2
+        const w = ((x - pool.x) / pool.rx) ** 2 + ((y - pool.y) / pool.ry) ** 2
+        const inStream = x > fx0 && x < fx1 && y > pool.y
+        if (w <= 1 || (inStream && d <= 1)) {
+          const shadow = ((x - pool.x) / pool.rx) ** 2 + ((y + 1 - pool.y) / pool.ry) ** 2 > 1 && y < pool.y
+          p.set(x, y, shadow ? Wd : w < 0.3 ? Wm : y < pool.y - 1 ? Wm : w > 0.75 && y > pool.y ? Wl : Wm)
+        } else if (d <= 1) {
+          const top = y < pool.y - 1
+          p.set(x, y, d > 0.86 ? stoneDark : top ? stoneMid : stone)
+        }
+      }
+    p.set(pool.x - 5, pool.y - 1, Wf)
+    p.set(pool.x - 4, pool.y - 1, Wl)
+    p.set(pool.x + 3, pool.y + 2, Wl)
+    // the water down the rock face, to the rock's tip: one flat tone, lit on its left edge
+    for (let i = 0; i <= fx1 - fx0; i++) {
+      const x = fx0 + i
+      for (let y = lip[i] + 1; y <= tip[i]; y++) p.set(x, y, i === 0 ? Wl : i === fx1 - fx0 ? Wd : Wm)
     }
   }
-  scatter(['tuft'], 22, 0)
+  const lawn = (x: number, y: number) => T(x, y) && edge[y * W + x] > 1.6 + noise(x / 9, y / 9, 7) * 1.2 + 2
+  const busy: Clear[] = [
+    ...keepClear,
+    { x0: tree.x - 26, y0: tree.y - 58, x1: tree.x + 26, y1: tree.y + 5 },
+    { x0: pool.x - pool.rx - 4, y0: pool.y - pool.ry - 4, x1: pool.x + pool.rx + 4, y1: pool.y + pool.ry + 3 },
+    { x0: fx0 - 3, y0: pool.y, x1: fx1 + 3, y1: H },
+  ]
+  const scatter = groundScatter(p, lawn, busy, rnd, [20, 220, 34, 124])
+  scatter(['flower1', 'flower3'], 3, 2)
   scatter(['small1', 'small2', 'small4', 'small0'], 16, 1)
-  scatter(['flower1', 'flower3'], 3, 4)
+  scatter(['tuft'], 22, 0)
 
   const off = { x: -40, y: -40 }
   const blockers: { x: number; y: number; r: number }[] = []
@@ -743,6 +884,8 @@ function buildSky(keepClear: { x: number; y: number; r: number }[]): IslandLayou
     y = Math.round(y)
     if (!T(x, y) || edge[y * W + x] < 5) return false
     if (Math.hypot((x - tree.x) / 2.2, y - tree.y) < 8) return false
+    if (((x - pool.x) / (pool.rx + 3)) ** 2 + ((y - pool.y) / (pool.ry + 3)) ** 2 < 1) return false
+    if (x >= fx0 - 2 && x <= fx1 + 2 && y >= pool.y) return false
     for (const b of blockers) if (b.r && Math.hypot((x - b.x) / 1.3, y - b.y) < b.r + 3) return false
     return true
   }
@@ -762,6 +905,8 @@ function buildSky(keepClear: { x: number; y: number; r: number }[]): IslandLayou
     walkable,
     blockers,
     shoreline: [],
+    rocks: [],
+    fall: { pool, x0: fx0, x1: fx1, lip, tip },
   }
 }
 

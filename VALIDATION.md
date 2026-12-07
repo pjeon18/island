@@ -1,5 +1,15 @@
 # Validation
 
+## Huge fixes round (2026-12-07, docs/FIXES_2026-12-07.md)
+- Shop: tapping each good leaves the menu where it was; every good's details fit the fixed 92 px box; Back sits beside the name.
+- Habitats: dragged the pond in arrange mode on Home; it saved as `hab:pond` and the ground rebuilt around it. A drop on another thing is refused ("It doesn't fit there.").
+- Overlaps: from the default layout, settle moved the sign out of the windmill's sails and nothing was stored. Screenshots of Home, Ember Cove (volcano clear, umbrella moved off it), Frost Isle (every habitat plus eight decorations) and the Friend Island show nothing standing in anything else.
+- Waterfall: two frames on the Friend Island show the streaks moving down, the ribbon thinning below the rock and the mist.
+- Friend Island: two tabs in one room each saw the other's Pokémon; a session started in the host tab started a 30-minute session in the guest tab. Both tabs share one save, so two real accounts are still to try.
+- Invites: with a stubbed friends list, the invite shows at the top of Friends with Join and Not now, and Not now calls `dropInvite`.
+- Dungeon: Pier Hollow's door reads "3, then Snorlax Lv23" and levels 10 to 19, and a run starts with no errors. The guest picker, spectator heartbeat, splash and loot were not played through.
+- `npx tsc --noEmit` and `npm run build` pass.
+
 ## Buildings repainted (2026-12-01)
 - Each piece was drawn alone on grass at 6x and in place on Home at 13:00 and 22:00 at 5x. The hut reads as a Pokémon Center (the Poké Ball sign needed a dark ring to read), its windows and door glow at night, the windmill's sails turn and read as cloth, the stone lantern's window glows, the doorway sits in the cliff, and the cave matches the other rocks after its tones were darkened once.
 - `npx tsc --noEmit` and `npm run build` pass. Not checked on Frost Isle, Ember Cove or the sky island, where the stone takes their colours.

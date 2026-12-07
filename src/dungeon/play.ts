@@ -31,7 +31,7 @@ import { BALLS, Ball, DEEP, DUNGEON_SHELLS_DAY, Game, ISLANDS, IslandId, Mon, Ro
 import { Light, applyLighting, normalMapFor } from '../lighting'
 import { Species, dirFrom, drawFrame, frameAt, loadManifest, loadSpecies } from '../sprites'
 import { generateFloor } from './gen'
-import { BUFF_SEC, GUARD_K, HEAL_SELF, HEAL_TEAM, LANE_W, MOVES as MOVE_LIST, Move, POWER_UP, REACH, STAB, Status, TEAM_REACH, learnable, moveLine, movesFor, reachWord, statusOf } from '../moves'
+import { BUFF_SEC, GUARD_K, HEAL_SELF, HEAL_TEAM, LANE_W, MOVES as MOVE_LIST, Move, POWER_UP, REACH, SPLASH_K, SPLASH_R, STAB, Status, TEAM_REACH, learnable, moveLine, movesFor, reachWord, statusOf } from '../moves'
 import { loadNature } from '../nature'
 import '../cursors'
 import { DungeonMap, Entity, Modifier, OUTDOOR, T, TILE, TrapKind, bakeMap, cageTones, walkableTile } from './map'
@@ -289,6 +289,7 @@ interface Shot {
   status?: number // a move's status strength, applied where the shot lands
   drain?: number // a draining move heals its user by this share of the damage
   fx?: boolean // an enemy's shot streaking down its warned lane: drawn only (the lane did the hitting)
+  splash?: boolean // bursts where it lands (moves.ts SPLASH)
 }
 interface Pop {
   x: number
@@ -855,7 +856,7 @@ function useMove(a: Actor, i: number, pick?: Actor | null, held = false): boolea
     const end = laneEnd(a.x, a.y, ux, uy, R)
     beams.push({ x: a.x, y: a.y, x2: end.x, y2: end.y, w: LANE_W, col, t: 0 })
     for (const f of foes) if (!f.dead && f.hide <= 0 && distToSeg(f, a, end) <= LANE_W + body(f)) strike(f)
-  } else shots.push({ x: a.x, y: a.y - 9, vx: ux * SHOT_SPEED, vy: uy * SHOT_SPEED, side: 'you', from: a, mult: k, type: m.type, life: R / SHOT_SPEED, status: m.status, drain: m.drain })
+  } else shots.push({ x: a.x, y: a.y - 9, vx: ux * SHOT_SPEED, vy: uy * SHOT_SPEED, side: 'you', from: a, mult: k, type: m.type, life: R / SHOT_SPEED, status: m.status, drain: m.drain, splash: m.splash })
   if (first) effPop(a, first, m.type)
   if (m.drain && dealt && !a.dead) a.hp = Math.min(a.maxHp, a.hp + Math.round(dealt * m.drain))
   return true
@@ -1102,6 +1103,7 @@ function faint(a: Actor) {
     if (party[lead] === a) {
       const next = party.findIndex((p) => !p.dead && isMine(p))
       if (next >= 0) lead = next
+      else if (mode === 'host') toast('Both of yours are down. You are watching your friend until the stairs or a Reviver Seed wakes them.', false, 5200)
     }
   } else if (a.leader) {
     // a pack's leader leaves a chest where it fell (v3), like a miniboss's but smaller
@@ -1796,13 +1798,25 @@ function updateThings() {
     if (th.open || !ls.some((l) => Math.hypot(l.x - th.x, l.y - th.y) <= 11)) continue
     if (th.kind === 'pot') {
       th.open = true
-      // review 2 B10: fewer Oran Berries (45% → 30%), so bringing your island berries is a real choice
+      // Paul, 2026-12-07: "more berries, more shells". A pot is rarely empty now: a berry or a seed
+      // for this run most of the time, and a handful of shells for the island the rest
       const r = Math.random()
-      const got: keyof Items | null = r < 0.3 ? 'oran' : r < 0.5 ? 'elixir' : r < 0.6 ? 'seed' : r < 0.65 ? 'sitrus' : null
-      if (got) run.items[got]++
-      if (got) sfx('coin')
-      hint('pot', 'Pots hold berries and seeds for this run only.')
-      toast(got ? `Found ${ITEM_NAME[got]}.` : 'The pot was empty.')
+      const got: keyof Items | null = r < 0.4 ? 'oran' : r < 0.55 ? 'elixir' : r < 0.65 ? 'seed' : r < 0.75 ? 'sitrus' : null
+      const lines: string[] = []
+      if (got) {
+        run.items[got]++
+        lines.push(`Found ${ITEM_NAME[got]}.`)
+      }
+      if (!test && (!got || Math.random() < 0.3)) {
+        const sh = giveShells(latest(), Math.round((3 + lootTier() * 2) * (0.8 + Math.random() * 0.4)))
+        if (sh) {
+          lines.push(`Found ${sh.charAt(0).toLowerCase()}${sh.slice(1)}`)
+          game.persist()
+        }
+      }
+      if (lines.length) sfx('coin')
+      hint('pot', 'Pots hold berries and seeds for this run, and sometimes shells for the island.')
+      toast(lines.length ? lines.join(' ') : 'The pot was empty.')
     } else if (th.holdsKey) {
       // the iron chest: the key to this floor's cage, for the whole room to use
       th.open = true
@@ -1964,10 +1978,8 @@ function lootSupply(): string[] {
     s.balls['poke-ball']++
     tally('poke-ball')
     out.push('A Poké Ball.')
-  } else if (r < 0.5) {
-    s.berries = Math.min(9, s.berries + 1)
-    tally('oran-berry')
-    out.push('An Oran Berry for the island.')
+  } else if (r < 0.55) {
+    islandBerries(s, 1, out)
   } else if (r < 0.6 + tier * 0.03) {
     const f = ['honey', 'cheri-berry', 'pecha-berry', 'chesto-berry'][Math.floor(Math.random() * 4)]
     s.foods[f] = (s.foods[f] ?? 0) + 1
@@ -1985,6 +1997,23 @@ function lootSupply(): string[] {
 /** Loot for the island (no EXP). */
 // review 2 B3, B4: chests poured out Ultra Balls and Star Pieces. A miniboss's chest now gives a
 // Great Ball (10% a Star Piece); only the boss's gives an Ultra Ball, half the time (25% a Star Piece).
+/** Oran Berries for the island, up to its basket of 9; any past that come as food instead. */
+function islandBerries(s: ReturnType<typeof latest>, n: number, out: string[]) {
+  const room = Math.max(0, 9 - s.berries)
+  const k = Math.min(n, room)
+  if (k) {
+    s.berries += k
+    tally('oran-berry', k)
+    out.push(k > 1 ? `${k} Oran Berries for the island.` : 'An Oran Berry for the island.')
+  }
+  if (k < n) islandFood(s, out)
+}
+function islandFood(s: ReturnType<typeof latest>, out: string[]) {
+  const f = ['honey', 'cheri-berry', 'pecha-berry', 'chesto-berry'][Math.floor(Math.random() * 4)]
+  s.foods[f] = (s.foods[f] ?? 0) + 1
+  tally(f)
+  out.push('Some food for the island.')
+}
 function lootChest(big: boolean): string[] {
   const s = latest()
   const out: string[] = []
@@ -2011,39 +2040,32 @@ function lootChest(big: boolean): string[] {
       tally('razor-claw')
       out.push('A Razor Claw!')
     }
-  } else if (r < 0.4) {
-    s.balls['poke-ball']++
-    tally('poke-ball')
-    out.push('A Poké Ball.')
-  } else if (r < 0.6) {
-    s.berries = Math.min(9, s.berries + 1)
-    tally('oran-berry')
-    out.push('An Oran Berry for the island.')
-  } else if (r < 0.75) {
-    s.balls['great-ball']++
-    tally('great-ball')
-    out.push('A Great Ball.')
-  } else if (r < 0.85) {
-    const f = ['honey', 'cheri-berry', 'pecha-berry', 'chesto-berry'][Math.floor(Math.random() * 4)]
-    s.foods[f] = (s.foods[f] ?? 0) + 1
-    tally(f)
-    out.push('Some food for the island.')
-  } else if (r < 0.87) {
-    s.starPieces++
-    tally('star-piece')
-    out.push('A Star Piece!')
-  } else out.push('Only dust.')
+    // a big chest always has berries too (2026-12-07)
+    islandBerries(s, boss ? 3 : 2, out)
+  } else {
+    // a small chest: berries most of the time, and one more thing (2026-12-07: "more berries, more
+    // shells"; the old "Only dust." roll is gone)
+    if (r < 0.6) islandBerries(s, Math.random() < 0.35 ? 2 : 1, out)
+    const r2 = Math.random()
+    if (r2 < 0.35) {
+      s.balls['poke-ball'] += 2
+      tally('poke-ball', 2)
+      out.push('Two Poké Balls.')
+    } else if (r2 < 0.55) {
+      s.balls['great-ball']++
+      tally('great-ball')
+      out.push('A Great Ball.')
+    } else if (r2 < 0.85) islandFood(s, out)
+    else if (r2 < 0.88) {
+      s.starPieces++
+      tally('star-piece')
+      out.push('A Star Piece!')
+    } else if (!out.length) islandBerries(s, 1, out)
+  }
   // shells too (2026-11-18): more in the richer dungeons, most from the boss
   const tier = lootTier()
-  const sh = giveShells(s, Math.round((big ? (boss ? 30 : 15) : 8) * tier * (0.8 + Math.random() * 0.4)))
+  const sh = giveShells(s, Math.round((big ? (boss ? 45 : 24) : 14) * tier * (0.8 + Math.random() * 0.4)))
   if (sh) out.push(sh)
-  // the richer dungeons turn the empty roll into a Great Ball
-  const dust = out.indexOf('Only dust.')
-  if (dust >= 0 && tier >= 2) {
-    s.balls['great-ball']++
-    tally('great-ball')
-    out[dust] = 'A Great Ball.'
-  }
   game.persist()
   return out
 }
@@ -2665,6 +2687,15 @@ function update(dt: number) {
         if (dmg && s.side === 'you') effPop(s.from, a, s.type)
         rings.push({ x: s.x, y: s.y + 5, r: 0, max: 8, col: COL[s.type] ?? '#fff', t: 0 })
         s.life = 0
+        // a splash: everyone else of that side near where it landed takes part of the hit
+        if (s.splash) {
+          rings.push({ x: s.x, y: s.y + 5, r: 0, max: SPLASH_R, col: COL[s.type] ?? '#fff', t: 0 })
+          for (const b of s.side === 'you' ? foes : party) {
+            if (b === a || b.dead || b.hide > 0 || Math.hypot(b.x - s.x, b.y - 9 - s.y) > SPLASH_R + body(b) - 4) continue
+            const d2 = hit(s.from, b, s.mult * SPLASH_K, s.type)
+            if (d2 && s.side === 'you') effPop(s.from, b, s.type)
+          }
+        }
       }
     }
   }
@@ -3190,6 +3221,7 @@ function applySnap(raw: Snap) {
 }
 let inputAt = 0
 let heldAt = 0 // guest: when a held move key was last sent
+let watchingSaid = false // guest: told that all of ours are down
 function guestUpdate(dt: number) {
   time += dt
   shake = Math.max(0, shake - dt)
@@ -3218,9 +3250,21 @@ function guestUpdate(dt: number) {
   if (actors.get(guestLeadId)?.dead) switchGuestLead()
   const me = actors.get(guestLeadId)
   if (state !== 'play' || !me || me.dead) {
+    // all of ours are down and we are watching: keep telling the host we are here. Going quiet
+    // made the host decide we had left after 25 seconds and hand our Pokémon to its AI (Paul,
+    // 2026-12-07: "said that they left the dungeon while they were actually watching")
+    if (run && state === 'play' && me && time - inputAt > 1) {
+      inputAt = time
+      net?.sendInput({ id: me.id, floor: run.floor, x: Math.round(me.x), y: Math.round(me.y), dir: me.dir, moving: false, acts: [] }, hostPeer || undefined)
+    }
+    if (run && state === 'play' && me?.dead && !watchingSaid) {
+      watchingSaid = true
+      toast('Both of yours are down. You are watching your friend until the stairs or a Reviver Seed wakes them.', false, 5200)
+    }
     renderHud()
     return
   }
+  watchingSaid = false
   let mx = 0
   let my = 0
   if (keys.has('a') || keys.has('arrowleft')) mx--
@@ -5230,6 +5274,7 @@ async function bootGuest() {
     }
     clearInterval(timer)
     clearTimeout(giveUp)
+    pickerOpen = false // the run starts over an open picker
     hostPeer = peer
     heardAt = performance.now()
     hand = await (await fetch(`${BASE}dungeons/${st.dungeon}.json?v=${__BUILD__}`)).json()
@@ -5248,7 +5293,9 @@ async function bootGuest() {
   })
   /** The waiting screen: who is in the room, your team, Ready, and Change. */
   const showLobby = () => {
-    if (run || state !== 'intro') return
+    // the host's lobby news comes every second or so; redrawing on it closed the team and moves
+    // pickers almost at once (Paul, 2026-12-07). The picker redraws the lobby when it closes.
+    if (run || state !== 'intro' || pickerOpen) return
     hud.querySelectorAll('.dg-msg').forEach((m) => m.remove())
     const list = players.length ? lobbyList(players) : ''
     message(

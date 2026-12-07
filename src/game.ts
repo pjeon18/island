@@ -174,15 +174,18 @@ export const ISLANDS: {
   unlock?: { from: IslandId; share: number; hours: number; landmark?: string }
   wildLevel?: number // passers-by here are this many levels higher (L2: levels rise island to island)
 }[] = [
-  { id: 'home', name: 'Home Island', guardian: { dex: 143, level: 26, where: 'asleep at the bottom of Pier Hollow' }, dungeon: 'pier-hollow', explore: { id: 'blossom-meadow', name: 'Blossom Meadow', hours: 2 } },
-  { id: 'frost', name: 'Frost Isle', guardian: { dex: 131, level: 58, where: 'resting at the bottom of Glacier Grotto' }, dungeon: 'glacier-grotto', explore: { id: 'snowdrift-woods', name: 'Snowdrift Woods', hours: 0 }, unlock: { from: 'home', share: 0, hours: 0 }, wildLevel: 6 },
+  // levels lowered on a curve (Paul, 2026-12-07: "lower level across the board and reduce the level
+  // gap between Lapras and Snorlax by a little bit"): Snorlax 26 to 23, Lapras 58 to 48, Arcanine
+  // 75 to 62, and every dungeon's foes with them (public/dungeons/*.json)
+  { id: 'home', name: 'Home Island', guardian: { dex: 143, level: 23, where: 'asleep at the bottom of Pier Hollow' }, dungeon: 'pier-hollow', explore: { id: 'blossom-meadow', name: 'Blossom Meadow', hours: 2 } },
+  { id: 'frost', name: 'Frost Isle', guardian: { dex: 131, level: 48, where: 'resting at the bottom of Glacier Grotto' }, dungeon: 'glacier-grotto', explore: { id: 'snowdrift-woods', name: 'Snowdrift Woods', hours: 0 }, unlock: { from: 'home', share: 0, hours: 0 }, wildLevel: 5 },
   // the third island (L2, 2026-11-12): reached from the restored old pier, after Lapras
-  { id: 'ember', name: 'Ember Cove', guardian: { dex: 59, level: 75, where: 'at the mouth of the crater' }, dungeon: 'ember-crater', explore: { id: 'palm-shore', name: 'Palm Shore', hours: 0 }, unlock: { from: 'frost', share: 0.6, hours: 50, landmark: 'lighthouse' }, wildLevel: 12 },
+  { id: 'ember', name: 'Ember Cove', guardian: { dex: 59, level: 62, where: 'at the mouth of the crater' }, dungeon: 'ember-crater', explore: { id: 'palm-shore', name: 'Palm Shore', hours: 0 }, unlock: { from: 'frost', share: 0.6, hours: 50, landmark: 'lighthouse' }, wildLevel: 10 },
 ]
 /**
  * Frost Isle opens when Snorlax is beaten (2026-11-18, Paul: the game should lead you into the
  * first dungeon once you have caught enough and focused enough, so a growing Box gets a new
- * island). Wooper suggests Pier Hollow at this point; Snorlax is Lv26 so it can be done then.
+ * island). Wooper suggests Pier Hollow at this point; Snorlax is Lv23 so it can be done then.
  */
 export const DUNGEON_NUDGE = { caught: 12, hours: 5 }
 /** The island grows with your total focused hours. */
@@ -248,7 +251,7 @@ export const FLOATS_MAX = 3
 export const SEA_CHANCE = 0.45 // a finished session brings bubbles this often (more after an hour)
 export const FLOAT_CHANCE = 0.5
 /** Shells a day can bring from dungeon chests (2026-11-18): about two focused hours' worth. */
-export const DUNGEON_SHELLS_DAY = 120
+export const DUNGEON_SHELLS_DAY = 200 // raised from 120 with the richer loot (2026-12-07)
 export const DAYCARE_EVERY = 90 // focused minutes with two Pokémon in the Day Care → an egg (review 2 B9: was 45)
 export const EXPEDITIONS = [
   { id: 'short', name: 'Short trip', minutes: 30 },

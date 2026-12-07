@@ -35,6 +35,10 @@ const UPGRADE_ITEM: Record<string, string> = {
   guestbeds: 'poke-doll',
 }
 
+/** Shells and Star Pieces, for the right of the shop's title bar. */
+export const shopWallet = (g: Game) =>
+  `<span class="sheet-wallet"><span title="Shells">${bigIco('shoal-shell', 'shells')}<b>${g.save.shells}</b></span><span title="Star Pieces">${bigIco('star-piece', 'Star Pieces')}<b>${g.save.starPieces}</b></span></span>`
+
 /** Kecleon, the same shopkeeper who keeps a stall in the dungeons. */
 const KECLEON = 352
 /** Half the asking price, rounded down, and never nothing. */
@@ -62,7 +66,7 @@ const SEC_NAME: [Sec, string][] = [
   ['sell', 'Sell'],
 ]
 const SAY: Record<string, string> = {
-  hello: 'Welcome in. Tap anything on the shelf and I will tell you about it.',
+  hello: 'Welcome in. Tap anything on the shelf.',
   balls: 'Balls, fresh off the boat.',
   lures: 'Lures. Put one out and the right sort come calling.',
   upgrades: 'Work for the island. I take Star Pieces for these.',
@@ -75,14 +79,14 @@ const SAY: Record<string, string> = {
   nolures: 'My lures are not in yet.',
 }
 const BALL_LINE: Record<string, string> = {
-  'poke-ball': 'A plain ball. It works on most Pokémon that come to the island.',
+  'poke-ball': 'A plain ball. It works on most visitors.',
   'great-ball': 'It catches half again as well as a Poké Ball.',
-  'ultra-ball': 'The best ball I carry. It catches twice as well as a Poké Ball.',
+  'ultra-ball': 'My best ball. It catches twice as well as a Poké Ball.',
 }
 const UPGRADE_LINE: Record<string, string> = {
   nest: 'I will weave the nest wider. Room for a fourth egg.',
   warmsand: 'Warm sand under the nest. Eggs hatch a quarter faster.',
-  longpier: 'More planks for the pier. A fifth Pokémon can wait for your break.',
+  longpier: 'More planks. A fifth Pokémon can wait on the pier.',
 }
 
 // ---------- what the shop is showing right now ----------
@@ -104,7 +108,7 @@ function goods(g: Game, which: Sec): Good[] {
       price: f.price,
       own: s.foods[f.id] ?? 0,
       types: f.types,
-      line: 'Put it out before you start focusing. It draws these types to the island until the session ends.',
+      line: 'Put it out, then focus. It draws these types all session.',
     }))
   if (which === 'upgrades')
     return UPGRADES.map((u) => ({
@@ -163,18 +167,18 @@ function shopView(g: Game, sheet: HTMLElement): string {
     </div>`
 
   const secs = `<div class="segs shop-secs">${SEC_NAME.map(([id, label]) => `<button class="seg${id === sec ? ' on' : ''}" data-shopsec="${id}">${label}</button>`).join('')}</div>`
-  const wallet = `<p class="inv"><span title="Shells">${bigIco('shoal-shell', 'shells')}<b>×${g.save.shells}</b></span><span title="Star Pieces">${bigIco('star-piece', 'Star Pieces')}<b>×${g.save.starPieces}</b></span></p>`
   const line = locked ? SAY.locked : sec === 'lures' && !g.luresOpen ? SAY.nolures : say
   const speech = `<div class="shop-say"><img class="shop-face" src="${portrait(KECLEON)}" alt="Kecleon" /><p>${esc(line)}</p></div>`
 
-  return `<div class="shop">${wallet}${secs}${scene}${speech}${body(g, pick, shown, locked)}</div>`
+  return `<div class="shop">${secs}${scene}${speech}${body(g, pick, shown, locked)}</div>`
 }
 
 /** Under the counter: the picked good's details, or a line about what is on the shelf. */
 function body(g: Game, pick: Good | null, shown: Good[], locked: boolean) {
   if (!pick) {
-    if (sec === 'lures' && !g.luresOpen) return `<p class="note">Lures open after ${LURE_HOURS} focused hours.</p>`
-    if (!shown.length) return `<p class="note">${sec === 'sell' ? 'You have nothing Kecleon buys.' : 'The shelf is empty.'}</p>`
+    const idle = (text: string) => `<div class="shop-detail idle"><p class="act-why">${text}</p></div>`
+    if (sec === 'lures' && !g.luresOpen) return idle(`Lures open after ${LURE_HOURS} focused hours.`)
+    if (!shown.length) return idle(sec === 'sell' ? 'You have nothing Kecleon buys.' : 'The shelf is empty.')
     const hint =
       sec === 'sell'
         ? 'The tag is what he pays for one of them.'
@@ -183,7 +187,7 @@ function body(g: Game, pick: Good | null, shown: Good[], locked: boolean) {
           : sec === 'lures'
             ? 'One lure is out at a time. The tag is its price in shells.'
             : 'The tag under each one is its price in shells.'
-    return `<p class="act-why">${hint}</p>`
+    return idle(hint)
   }
   const selling = sec === 'sell'
   const most = maxQty(g, pick)
@@ -191,10 +195,8 @@ function body(g: Game, pick: Good | null, shown: Good[], locked: boolean) {
   const total = pick.price * n
   const unit = pick.stars ? starIco : shellIco
   const types = pick.types?.length ? `<p class="lure-types">${pick.types.map((t) => `<span class="type t-${t}">${t.toUpperCase()}</span>`).join('')}</p>` : ''
-  const rows = [
-    `<p><span>${selling ? 'He pays' : 'Price'}</span><b>${unit}${pick.price}${selling || pick.stars ? '' : ' each'}</b></p>`,
-    pick.stars ? '' : `<p><span>You have</span><b>×${pick.own}</b></p>`,
-  ].join('')
+  // price and what you have share one line, so the box stays short
+  const rows = `<p><span>${selling ? 'He pays' : 'Price'} <b>${unit}${pick.price}${selling || pick.stars ? '' : ' each'}</b></span>${pick.stars ? '' : `<span>You have <b>×${pick.own}</b></span>`}</p>`
   const stepper = pick.stars || pick.built
     ? ''
     : `<div class="segs shop-step"><button class="seg" data-shopstep="-1" aria-label="One fewer">-</button><span class="step-v">${n}</span><button class="seg" data-shopstep="1" aria-label="One more">+</button><button class="seg wide" data-shopstep="max">Max</button></div>`
@@ -212,15 +214,22 @@ function body(g: Game, pick: Good | null, shown: Good[], locked: boolean) {
     const can = g.save.shells >= total && !locked
     act = `<button class="px-btn small${can ? ' primary' : ''}" data-shopdo="buy" ${can ? '' : 'disabled'}>Buy ${shellIco}${total}</button>`
     if (pick.types) {
-      const out = !!g.save.bait
-      act += `<button class="px-btn small" data-shopdo="bait" ${pick.own && !out && !locked ? '' : 'disabled'}>Put out</button>`
+      // greyed but still tappable when it can't go out, so Kecleon can say why (no extra line here)
+      const mine = g.save.bait === pick.id
+      const can = !!pick.own && !g.save.bait && !locked
+      act += `<button class="px-btn small${can ? '' : ' off'}" data-shopdo="bait">${mine ? 'Out now' : 'Put out'}</button>`
     }
   }
-  const outNow = pick.types && g.save.bait ? `<p class="hint">${esc(FOODS.find((f) => f.id === g.save.bait)?.name ?? '')} is out now.</p>` : ''
+  // one fixed box under the counter (Paul, 2026-12-07: tapping a good should not move or scroll
+  // the shop): the picture, its name with Back beside it, then the numbers, then the buttons
   return `<div class="shop-detail">
-      <div class="shop-head"><img class="shop-big" src="${pick.pic}" alt="" /><div class="mon-main"><p><strong>${esc(pick.name)}</strong></p>${types}</div></div>
-      <div class="stat-rows">${rows}</div>${outNow}${stepper}
-      <div class="row-actions row">${act}<button class="px-btn small" data-shopdo="back">Back</button></div>
+      <div class="shop-head"><img class="shop-big" src="${pick.pic}" alt="" />
+        <div class="shop-info">
+          <div class="shop-title"><strong>${esc(pick.name)}</strong><button class="px-btn small" data-shopdo="back">Back</button></div>
+          ${types}<div class="shop-nums">${rows}</div>
+        </div>
+      </div>
+      <div class="shop-buy">${stepper}<div class="row-actions row">${act}</div></div>
     </div>`
 }
 
@@ -274,11 +283,6 @@ function mount(sheet: HTMLElement) {
   if (!c) return
   if (!kec) loadKecleon(() => mount(sheet))
   paint(c, since)
-  if (reveal) {
-    reveal = false
-    const body = sheet.querySelector('.sheet-body')
-    if (body) body.scrollTop = body.scrollHeight
-  }
   if (timer) return
   timer = window.setInterval(() => {
     // the menu's HTML stays in the page when it closes, so stop when nothing is on screen
@@ -293,8 +297,6 @@ function mount(sheet: HTMLElement) {
   }, 120)
 }
 
-/** Set when a tap on the shelf should bring the details under the counter into view. */
-let reveal = false
 let soon = 0
 function mountSoon(sheet: HTMLElement) {
   window.clearTimeout(soon)
@@ -323,7 +325,6 @@ function onClick(e: Event, g: Game, h: HudHandlers, hud: ShopHud) {
     qty = 1
     const good = goods(g, sec).find((x) => x.id === item)
     say = picked && good ? good.line : SAY[sec]
-    reveal = !!picked
     sfx('click')
     return hud.refreshSheet()
   }
@@ -353,8 +354,15 @@ function onClick(e: Event, g: Game, h: HudHandlers, hud: ShopHud) {
     say = g.save.shells === before ? SAY.short : SAY.bought
     qty = 1
   } else if (act === 'bait') {
-    h.setBait(good.id)
-    say = 'Out it goes. Good luck.'
+    const out = g.save.bait ? FOODS.find((f) => f.id === g.save.bait)?.name : null
+    if (g.save.bait === good.id) say = 'That one is out already.'
+    else if (out) say = `${out} is out already. One lure at a time.`
+    else if (g.inSession) say = SAY.locked
+    else if (!good.own) say = 'Buy one first, then I will put it out for you.'
+    else {
+      h.setBait(good.id)
+      say = 'Out it goes. Good luck.'
+    }
   } else if (act === 'build') {
     if (g.buyUpgrade(good.id)) {
       sfx('buy')

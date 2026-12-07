@@ -38,23 +38,40 @@
 /* what the shopkeeper is saying, under his counter */
 .shop-say { display: flex; align-items: flex-start; gap: 5px; margin: 0 0 4px; }
 .shop-face { width: 30px; height: 30px; flex: none; border: 2px solid var(--fr-edge); background: var(--fr-tint); image-rendering: pixelated; }
-.shop-say p { margin: 0; flex: 1; min-width: 0; line-height: 1.6; }
+.shop-say p { margin: 0; flex: 1; min-width: 0; line-height: 1.6; min-height: calc(2 * 1.6em); }
 
-.shop-detail { background: var(--fr-tint); border: 2px solid var(--fr-edge-2); padding: 4px 5px 5px; }
+/* One box under the counter whether or not a good is picked, always the same height, so tapping a
+   good never moves the shop or scrolls the menu (Paul, 2026-12-07). */
+.shop-detail { background: var(--fr-tint); border: 2px solid var(--fr-edge-2); padding: 4px 5px 5px; height: var(--shop-detail-h, 92px); box-sizing: border-box; overflow: hidden; display: flex; flex-direction: column; }
+.shop-detail.idle { justify-content: center; }
+.shop-detail.idle .act-why { margin: 0; }
 .shop-head { display: flex; align-items: flex-start; gap: 6px; }
+.shop-info { flex: 1; min-width: 0; }
+.shop-title { display: flex; align-items: center; justify-content: space-between; gap: 4px; margin: 0 0 2px; }
+.shop-title strong { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.shop-title .px-btn { flex: none; }
+.shop-info .lure-types { margin: 0 0 2px; }
+.shop-buy { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; margin-top: auto; }
+.shop-buy .row-actions { margin: 0; }
 /* the detail shows the same sprite at an exact double */
-.shop-big { width: 60px; height: 60px; flex: none; image-rendering: pixelated; }
-.shop-detail .stat-rows { margin: 4px 0 2px; }
-.shop-detail .stat-rows p { border-bottom-color: #c8dcec; }
-.shop-step { display: inline-flex; align-items: center; margin: 2px 0 0; }
-.shop-step .seg { width: 20px; padding: 5px 0; text-align: center; }
-.shop-step .seg.wide { width: auto; padding: 5px 6px; }
-.shop-step .step-v { min-width: 40px; text-align: center; }
-.shop-detail .row-actions { margin-top: 5px; }
+.shop-big { width: 60px; height: 60px; flex: none; image-rendering: pixelated; margin: -6px -4px -8px -6px; }
+.shop-nums p { display: flex; justify-content: space-between; gap: 6px; margin: 2px 0 0; white-space: nowrap; }
+.shop-nums b { color: var(--fr-ink, inherit); }
+.shop-buy .px-btn.small { padding-left: 4px; padding-right: 4px; }
+.shop-step { display: inline-flex; align-items: center; margin: 0; }
+.shop-step .seg { width: 18px; padding: 5px 0; text-align: center; }
+.shop-step .seg.wide { width: auto; padding: 5px 3px; }
+.shop-step .step-v { min-width: 22px; text-align: center; }
 
 /* the small window: a shorter shop, and a smaller portrait beside the line */
 .hud.compact .shop-say { gap: 4px; }
 .hud.compact .shop-face { width: 24px; height: 24px; }
 .hud.compact .shop-secs .seg { padding: 4px 3px; }
 .hud.compact .shop-tag { padding: 0 1px; min-width: 8px; }
-.hud.compact .shop-big { width: 30px; height: 30px; }
+.hud.compact .shop-big { width: 30px; height: 30px; margin: -3px -2px -3px -3px; }
+.hud.compact .shop-detail { height: var(--shop-detail-h-s, 104px); }
+
+/* the wallet in the shop's title bar */
+.sheet-wallet { float: right; display: inline-flex; gap: 8px; margin-right: 4px; text-transform: none; }
+.sheet-wallet > span { display: inline-flex; align-items: center; gap: 2px; }
+.sheet-wallet .ico { width: 15px; height: 15px; }

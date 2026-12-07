@@ -267,7 +267,7 @@ body { -webkit-font-smoothing: none; }
 .fc-face { width: 40px; height: 40px; flex: none; border: 2px solid var(--fr-edge); background: var(--fr-win); }
 .fc-face img { width: 100%; height: 100%; display: block; }
 .fc-id { flex: 1; min-width: 0; }
-.fc-id p { margin: 0; line-height: 1.6; white-space: nowrap; overflow: hidden; }
+.fc-id p { margin: 0; line-height: 1.6; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .live-dot { display: inline-block; width: 6px; height: 6px; margin-right: 4px; background: #38c048; vertical-align: 1px; }
 .fc-me { margin: 2px 0 4px; }
 .guide-entry { padding: 2px 0 4px; border-bottom: 2px solid #dde8f0; }
@@ -275,10 +275,11 @@ body { -webkit-font-smoothing: none; }
 .strip-tab.live { position: relative; }
 .strip-tab.live::after { content: ''; position: absolute; right: 2px; top: 2px; width: 5px; height: 5px; background: #38c048; box-shadow: 0 0 0 1px #0e1628; }
 .friend-row.live strong::after { content: ''; display: inline-block; width: 6px; height: 6px; margin-left: 4px; background: #38c048; vertical-align: middle; }
-.mini-party { display: flex; gap: 2px; flex: none; }
-.mini { position: relative; width: 20px; height: 20px; }
-.mini img { width: 20px; height: 20px; display: block; background: var(--fr-tint); }
-.mini i { position: absolute; right: -3px; bottom: -5px; font-style: normal; line-height: 1; background: var(--fr-win); padding: 1px; }
+/* a friend's other Pokémon: each face with its level underneath, never over it (2026-12-07) */
+.mini-party { display: flex; gap: 4px; flex: none; align-self: flex-start; }
+.mini { display: flex; flex-direction: column; align-items: center; gap: 1px; width: 20px; }
+.mini img { width: 20px; height: 20px; display: block; background: var(--fr-win); }
+.mini i { font-style: normal; line-height: 1; color: var(--fr-soft); }
 .inline-form { display: flex; flex-wrap: wrap; gap: 4px; margin: 6px 0; }
 .px-input { flex: 1; min-width: 120px; font: 8px/1 var(--px); padding: 6px; border: 2px solid var(--fr-edge); background: #fff; color: var(--fr-ink); }
 .px-input:focus { outline: 2px solid var(--fr-gold); outline-offset: 0; }
@@ -701,3 +702,8 @@ html:has(.float), body:has(.float) { background: transparent; }
 /* The island arrows sat over the open menu's right edge and clipped its last sub-tab (2026-12-05).
    They move you between islands, which you cannot do with a menu up anyway. */
 .hud:has(.hud-sheet:not([hidden])) .hud-isle { display: none; }
+
+/* a friend's invite, kept on their card for a minute (2026-12-07) */
+.fc-invite { margin: 4px 0 2px; padding: 4px 5px; background: var(--fr-tint); border: 2px solid var(--fr-gold-edge, var(--fr-edge-2)); }
+.fc-invite p { margin: 0 0 3px; }
+.fc-invite .row-actions { margin: 0; }

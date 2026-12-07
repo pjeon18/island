@@ -388,6 +388,8 @@ export interface DungeonInvite {
   from: string
   code: string
   dungeon: string
+  /** when it was sent (server clock), ms */
+  sent: number
 }
 let stage7 = true // turns false once we learn the stage 7 SQL has not been run
 export const hasStage7 = () => state === 'ready' && stage7
@@ -410,7 +412,7 @@ export async function dungeonInvites(): Promise<DungeonInvite[]> {
     stage7 = false
     return []
   }
-  return ((data ?? []) as Record<string, unknown>[]).map((r) => ({ id: Number(r.id), from: String(r.sender_name ?? 'A friend').slice(0, 20), code: String(r.code), dungeon: String(r.dungeon) }))
+  return ((data ?? []) as Record<string, unknown>[]).map((r) => ({ id: Number(r.id), from: String(r.sender_name ?? 'A friend').slice(0, 20), code: String(r.code), dungeon: String(r.dungeon), sent: Date.parse(String(r.created_at ?? '')) || Date.now() }))
 }
 /** Answered (joined or not now): it won't be offered again. */
 export async function clearDungeonInvite(id: number) {

@@ -1,12 +1,12 @@
 // The living island: static base + y-sorted props and Pokémon + calm ambient
 // layers (water glints, lapping foam, swaying tall grass, day/night light).
 import { Creature } from './creature'
-import { H, ISLAND_SCALE, IslandLayout, PAL, TUFT, W, buildIsland, islandName, onIsland, paintBush, paintLantern, paintTallGrass, paintTree } from './island'
+import { Clear, FALL_WATER, H, ISLAND_SCALE, IslandLayout, PAL, TUFT, W, buildIsland, islandName, onIsland, paintBush, paintLantern, paintTallGrass, paintTree } from './island'
 import { hash2, rng } from './pixel'
 import { DecorArt, SLOTS, decorArt } from './decor'
 import type { Species } from './sprites'
 import type { FindKind, Habitat, Weather } from './game'
-import { HABITAT_SPOTS, HabitatArt, baitArt, habitatArt, paintGate } from './habitats'
+import { HABITAT_SPOTS, HabitatArt, baitArt, habitatArt, habitatSpot, paintGate } from './habitats'
 import { CRATER_SPOT, DRAWN_LANDMARKS, LANDMARK_SPOTS } from './landmarks'
 import { FLAT, Light, applyLighting, normalMapFor } from './lighting'
 import type { Intro } from './intro'
@@ -134,6 +134,11 @@ export class Scene {
   /** Show a small "!" over Pokémon waiting to be caught (only in the break). */
   markWild = false
   private habitats: { id: Habitat; x: number; y: number; art: HabitatArt | null }[] = []
+  /** The island's own tall grass, and the tall grass habitat's, kept apart so either can move. */
+  private patchTufts: Tuft[] = []
+  private habTufts: Tuft[] = []
+  /** A habitat being dragged in arrange mode is hidden; its ghost follows the pointer. */
+  hiddenHabitat: Habitat | null = null
   private decorBlockers: { x: number; y: number; r: number }[] = []
   private bait: { img: HTMLCanvasElement; x: number; y: number } | null = null
   /** The dungeon doorway in the cliff beside the pier steps (stage 6). */
@@ -167,7 +172,8 @@ export class Scene {
       { x: NEST.x, y: NEST.y, r: 12 },
     ])
     if (this.sky) return // the Friend Island: no tall grass, no water
-    this.addTufts(this.island.grassPatch)
+    this.patchTufts = this.addTufts(this.island.grassPatch)
+    this.tufts = this.patchTufts
     // open sea positions for water glints
     const fp = this.island.footprint
     for (let y = 2; y < H - 2; y++)
@@ -184,13 +190,14 @@ export class Scene {
    * near the rim are cut shorter and every top is a little ragged, so the patch rises from the
    * ground in a soft mound instead of standing as a box (Paul, 2026-11-18: flat box edges).
    */
-  private addTufts(gp: { x: number; y: number; r: number }) {
+  private addTufts(gp: { x: number; y: number; r: number }, seed = 0): Tuft[] {
+    const made: Tuft[] = []
     const rx = gp.r + 2
     const ry = gp.r * 0.6 + 2
     let row = 0
     for (let y = gp.y - ry; y <= gp.y + ry; y += 4, row++) {
       for (let x = gp.x - rx + (row % 2) * 5; x <= gp.x + rx; x += 9) {
-        const i = this.tufts.length + Math.round(x * 7 + y * 13)
+        const i = seed + made.length + Math.round(x * 7 + y * 13)
         const jx = Math.round((hash2(i, 5, 90) - 0.5) * 4)
         const jy = Math.round((hash2(i, 6, 90) - 0.5) * 2)
         const px = x + jx
@@ -200,9 +207,16 @@ export class Scene {
         if (d > 1 + wob) continue
         const rim = Math.max(0, (Math.sqrt(d) - 0.55) / 0.45) // 0 inside, 1 at the edge
         const cut = Math.round(2 + rim * 9 + hash2(i, 7, 90) * 3)
-        this.tufts.push({ x: Math.round(px), y: Math.round(py), phase: hash2(i, 3, 90) * 6.28, flip: hash2(i, 4, 90) < 0.5, cut })
+        // a tuft stands wholly on the lawn, never over the sand rim or the cliff (2026-12-07)
+        const tx = Math.round(px)
+        const ty = Math.round(py)
+        const half = (this.tall.width >> 1) + 1
+        const on = (x: number, y: number) => x >= 0 && y >= 0 && x < W && y < H && !!this.island.top[y * W + x] && this.island.edge[y * W + x] > 6
+        if (!on(tx - half, ty) || !on(tx + half, ty) || !on(tx, ty + 2)) continue
+        made.push({ x: tx, y: ty, phase: hash2(i, 3, 90) * 6.28, flip: hash2(i, 4, 90) < 0.5, cut })
       }
     }
+    return made
   }
 
   /**
@@ -442,20 +456,83 @@ export class Scene {
   }
   private slotDecor: { x: number; y: number; art: DecorArt; slot?: string; id?: string }[] = []
   private landmarks: { x: number; y: number; art: DecorArt }[] = []
+  /** The landmarks standing on this island (arrange keeps decorations off them). */
+  get landmarkList() {
+    return this.landmarks
+  }
   private mergeDecor() {
+    this.groundDirty = true
     this.decor = [...this.slotDecor, ...this.landmarks]
     this.decorBlockers = this.decor.filter((d) => d.art.r).map((d) => ({ x: d.x, y: d.y, r: d.art.r }))
     this.rebuildBlockers()
   }
-  /** Built habitats: the pond and rocks are art, the tall grass is more tufts. */
-  setHabitats(ids: Habitat[]) {
-    for (const id of ids) {
-      if (this.habitats.some((h) => h.id === id)) continue
-      const spot = HABITAT_SPOTS[id]
-      this.habitats.push({ id, x: spot.x, y: spot.y, art: habitatArt(id) })
-      if (id === 'grass') this.addTufts(spot)
+  /**
+   * The boxes the ground's flowers and tufts keep out of: the picture of everything that stands on
+   * the lawn, where it actually stands (decorations where you put them, built habitats, the tall
+   * grass's tufts, the doorway). Painted again whenever one of them moves or is built.
+   */
+  private groundDirty = true
+  private groundKey = ''
+  private groundGate: { x: number; y: number } | null = null
+  private standing(): Clear[] {
+    const box = (x: number, y: number, img: { width: number; height: number }, ax: number, ay: number): Clear => ({ x0: x - ax, y0: y - ay, x1: x - ax + img.width, y1: y - ay + img.height })
+    const out: Clear[] = []
+    for (const d of this.decor) {
+      out.push(box(d.x, d.y, d.art.img, d.art.ax, d.art.ay))
+      const r = d.art.reach
+      if (r) out.push({ x0: d.x + r.x0, y0: d.y + r.y0, x1: d.x + r.x1, y1: d.y + r.y1 })
     }
+    for (const h of this.habitats) if (h.art && h.id !== this.hiddenHabitat) out.push(box(h.x, h.y, h.art.img, h.art.ax, h.art.ay))
+    const tw = this.tall.width
+    const th = this.tall.height
+    for (const tf of this.tufts) out.push({ x0: tf.x - (tw >> 1) - 2, y0: tf.y - th + 1 + tf.cut, x1: tf.x - (tw >> 1) + tw + 2, y1: tf.y + 2 })
+    if (this.gate) out.push(box(this.gate.x, this.gate.y, this.gateArt.img, this.gateArt.ax, this.gateArt.ay))
+    out.push({ x: NEST.x, y: NEST.y, r: 12 })
+    return out
+  }
+  private refreshGround() {
+    this.groundDirty = false
+    this.groundGate = this.gate
+    const clear = this.standing()
+    const key = JSON.stringify(clear)
+    if (key === this.groundKey) return
+    this.groundKey = key
+    const fresh = buildIsland(clear)
+    this.island.base = fresh.base
+    this.island.floatBase = fresh.floatBase
+  }
+  /**
+   * Built habitats: the pond and rocks are art, the tall grass is more tufts. Each stands where it
+   * was moved to (Paul, 2026-12-07: "could we have habitats be moveable?"), kept with the island's
+   * decoration spots as `hab:<id>`, else on its fixed spot.
+   */
+  setHabitats(ids: Habitat[], pos: Record<string, { x: number; y: number }> = {}) {
+    this.habitats = ids.map((id) => {
+      const spot = habitatSpot(id, pos)
+      return { id, x: spot.x, y: spot.y, art: habitatArt(id) }
+    })
+    const grass = this.habitats.find((h) => h.id === 'grass')
+    this.habTufts = grass ? this.addTufts({ x: grass.x, y: grass.y, r: HABITAT_SPOTS.grass.r }, 500) : []
+    this.refreshTufts()
+    this.groundDirty = true
     this.rebuildBlockers()
+  }
+  /** Tall grass gives way to anything built over it (the cave's mound sat in it, 2026-12-07). */
+  private refreshTufts() {
+    const shown = this.habitats.filter((h) => h.art && h.id !== this.hiddenHabitat)
+    const boxes = shown.map((h) => ({ x0: h.x - h.art!.ax - 1, y0: h.y - h.art!.ay, x1: h.x - h.art!.ax + h.art!.img.width + 1, y1: h.y + 3 }))
+    const tw = this.tall.width
+    const hab = this.hiddenHabitat === 'grass' ? [] : this.habTufts
+    this.tufts = [...this.patchTufts, ...hab].filter((tf) => !boxes.some((b) => tf.x - (tw >> 1) < b.x1 && tf.x + (tw >> 1) > b.x0 && tf.y + 1 > b.y0 && tf.y - this.tall.height + tf.cut < b.y1))
+  }
+  /** Hide one habitat while arrange mode drags it, or show it again. */
+  hideHabitat(id: Habitat | null) {
+    this.hiddenHabitat = id
+    this.refreshTufts()
+  }
+  /** Where a built habitat stands now. */
+  habitatAt(id: Habitat) {
+    return this.habitats.find((h) => h.id === id) ?? null
   }
   hasHabitat(id: Habitat) {
     return this.habitats.some((h) => h.id === id)
@@ -468,11 +545,11 @@ export class Scene {
     b.length = 0
     b.push(...this.decorBlockers)
     for (const h of this.habitats) {
-      const spot = HABITAT_SPOTS[h.id]
+      const r = HABITAT_SPOTS[h.id].r
       if (h.id === 'pond') {
         // an oval: a row of circles across it
-        for (const dx of [-8, 0, 8]) b.push({ x: spot.x + dx, y: spot.y, r: 5 })
-      } else b.push({ x: spot.x, y: spot.y, r: spot.r - 2 })
+        for (const dx of [-8, 0, 8]) b.push({ x: h.x + dx, y: h.y, r: 5 })
+      } else b.push({ x: h.x, y: h.y, r: r - 2 })
     }
   }
 
@@ -600,6 +677,7 @@ export class Scene {
     this.arrangeOverlay?.(g)
   }
   private renderWorld(g: CanvasRenderingContext2D, dt: number) {
+    if ((this.groundDirty || this.gate !== this.groundGate) && !this.arranging) this.refreshGround()
     const night = nightness(this.hour)
     g.imageSmoothingEnabled = false
     g.globalCompositeOperation = 'source-over'
@@ -645,7 +723,7 @@ export class Scene {
     }
     for (const h of this.habitats) {
       const art = h.art
-      if (!art) continue
+      if (!art || h.id === this.hiddenHabitat) continue
       items.push({
         y: art.flat ? -2 : h.y,
         norm: art.flat ? undefined : prop(art.img, h.x - art.ax, h.y - art.ay),
@@ -1026,6 +1104,7 @@ export class Scene {
         }
     }
     g.globalAlpha = 1
+    this.drawFall(g)
     if (night < 0.05) return
     for (let i = 0; i < 26; i++) {
       const x = Math.floor(hash2(i, 5, 71) * (W - 16)) + 8
@@ -1040,6 +1119,68 @@ export class Scene {
     g.globalAlpha = 1
   }
   private skyT?: number
+  /**
+   * The Friend Island's waterfall (2026-12-07). The pool, stream and the water on the rock are in the
+   * base; here light streaks run down the stream and the rock face, the water leaves the rock's tip
+   * as a thinning ribbon that breaks into drops, and a little mist breathes where it fades out.
+   */
+  private drawFall(g: CanvasRenderingContext2D) {
+    const f = this.island.fall
+    if (!f) return
+    const t = this.time
+    const n = f.x1 - f.x0
+    // streaks: the stream flows slowly on the lawn, then fast down the face
+    g.fillStyle = FALL_WATER.foam
+    for (let i = 0; i <= n; i++) {
+      const x = f.x0 + i
+      for (let y = f.pool.y + f.pool.ry; y <= f.tip[i]; y++) {
+        const onFace = y > f.lip[i]
+        const v = onFace ? 34 : 9
+        // each column has its own phase and spacing, so the streaks fall as separate threads
+        const sp = 8 + Math.floor(hash2(i, 3, 90) * 5)
+        const ph = (y - t * v + hash2(i, 1, 90) * sp) % sp
+        const m = ph < 0 ? ph + sp : ph
+        if (m < (onFace ? 2.5 : 1) && i > 0 && i < n) {
+          g.globalAlpha = onFace ? 0.75 : 0.5
+          g.fillRect(x, y, 1, 1)
+        }
+      }
+    }
+    // the lip: a white roll where the stream tips over
+    g.globalAlpha = 0.85
+    for (let i = 0; i <= n; i++) g.fillRect(f.x0 + i, f.lip[i] + 1 + ((Math.floor(t * 6) + i) % 2), 1, 1)
+    // below the rock: the ribbon thins and fades, breaking into drops near its end
+    const drop = 26
+    for (let i = 0; i <= n; i++) {
+      const x = f.x0 + i
+      for (let k = 1; k <= drop; k++) {
+        const y = f.tip[i] + k
+        if (y >= H) break
+        const u = k / drop
+        // the ribbon narrows from both sides as it falls
+        if (i < Math.floor(u * 2.2) || n - i < Math.floor(u * 2.2)) continue
+        const ph = (y - t * 40 + hash2(i, 2, 90) * 7) % 7
+        const m = ph < 0 ? ph + 7 : ph
+        if (u > 0.55 && m > 2.5) continue // broken into drops
+        g.globalAlpha = (1 - u) * 0.95
+        g.fillStyle = m < 1.2 ? FALL_WATER.foam : i === 0 ? FALL_WATER.light : i === n ? FALL_WATER.dark : FALL_WATER.mid
+        g.fillRect(x, y, 1, 1)
+      }
+    }
+    // mist: a few soft puffs that breathe where the water gives out
+    const cx = (f.x0 + f.x1) / 2
+    const my = Math.min(H - 4, Math.max(...f.tip) + drop - 6)
+    for (let j = 0; j < 5; j++) {
+      const a = 0.5 + 0.5 * Math.sin(t * 1.3 + j * 1.9)
+      const px = Math.round(cx + Math.sin(t * 0.7 + j * 2.4) * (3 + j))
+      const py = Math.round(my + Math.cos(t * 0.9 + j) * 2 + (j % 2) * 3)
+      g.globalAlpha = 0.18 + a * 0.22
+      g.fillStyle = '#ffffff'
+      g.fillRect(px - 1, py, 3, 1)
+      g.fillRect(px, py - 1, 1, 3)
+    }
+    g.globalAlpha = 1
+  }
   private drawWater(g: CanvasRenderingContext2D, night: number, lagoonOnly = false) {
     // glints: short light dashes that drift and fade in and out
     for (const gl of lagoonOnly ? [] : this.glints) {

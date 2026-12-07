@@ -79,6 +79,8 @@ export interface DecorArt {
   /** drawn every frame on top of img (windmill sails, fire) */
   live?: (g: CanvasRenderingContext2D, x: number, y: number, t: number, night: number) => void
   r: number // footprint radius, kept clear of wandering Pokémon
+  /** what `live` draws beyond img (the windmill's sails), relative to the ground point, so arrange keeps it clear */
+  reach?: { x0: number; y0: number; x1: number; y1: number }
 }
 
 const outline = (p: Pix, c: RGB) => {
