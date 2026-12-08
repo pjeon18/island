@@ -280,6 +280,8 @@ export interface HudHandlers {
   setReach: (id: string, level: number) => void
   /** Arrange mode: drag decorations around the island. */
   arrange: () => void
+  /** Arrange mode with this built habitat picked up. */
+  moveHabitat?: (id: string) => void
   /** The Friend Island (2026-11-30): this page is it, it is open, going there and back, its decorations. */
   friendMode?: boolean
   friendUnlocked?: () => boolean
@@ -1652,14 +1654,16 @@ export class Hud {
       const built = g.save.habitats.includes(h.id)
       const can = g.save.starPieces >= h.stars && g.save.shells >= h.shells
       const hrs = HABITAT_HOURS[h.id]
-      const act = built ? `<span class="hint">Built</span>` : !g.hoursOk(hrs) ? `<span class="hint">At ${hrs} h</span>` : `<button class="px-btn small${can ? ' primary' : ''}" data-habitat="${h.id}" ${!can || locked ? 'disabled' : ''}>${star}${h.stars} ${shell}${h.shells}</button>`
+      // a built one moves like a decoration (Paul, 2026-12-07: "we cant rearrange habitats at all?")
+      const act = built ? `<button class="px-btn small" data-habmove="${h.id}" ${locked ? 'disabled' : ''}>Move</button>` : !g.hoursOk(hrs) ? `<span class="hint">At ${hrs} h</span>` : `<button class="px-btn small${can ? ' primary' : ''}" data-habitat="${h.id}" ${!can || locked ? 'disabled' : ''}>${star}${h.stars} ${shell}${h.shells}</button>`
       return `<div class="decor-row"><div class="mon-main"><p>${h.name}</p><p class="hint">${h.types.map((t) => t[0].toUpperCase() + t.slice(1)).join(', ')} types</p></div><div class="row-actions row">${act}</div></div>`
     }).join('')
     const view = this.subOf('island')
     const wallet = `<p class="inv"><span title="Shells">${icon('shoal-shell')}<b>×${g.save.shells}</b></span><span title="Star Pieces">${icon('star-piece')}<b>×${g.save.starPieces}</b></span></p>${locked ? '<p class="note">Locked while focusing.</p>' : ''}`
-    if (view === 'habitats') return `${wallet}${habitats}`
+    const habWhy = g.save.habitats.length ? `<p class="act-why">Tap Move, or double-click a habitat on the island, to drag it somewhere else.</p>` : ''
+    if (view === 'habitats') return `${wallet}${habWhy}${habitats}`
     if (view === 'decor')
-      return `${wallet.replace('</p>', `<span>${free} of ${open.length} spots free</span></p>`)}<div class="row-actions"><button class="px-btn small primary" data-arrange="1" ${locked ? 'disabled' : ''}>Arrange the island</button></div><p class="act-why">Double-click a decoration on the island to move it. Tap a lamp to choose how far its light reaches.</p><div class="decor-grid">${rows}</div>`
+      return `${wallet.replace('</p>', `<span>${free} of ${open.length} spots free</span></p>`)}<div class="row-actions"><button class="px-btn small primary" data-arrange="1" ${locked ? 'disabled' : ''}>Arrange the island</button></div><p class="act-why">Double-click a decoration or a habitat on the island to move it. Tap a lamp to choose how far its light reaches.</p><div class="decor-grid">${rows}</div>`
     return `${wallet}${habitats}`
   }
 
@@ -2170,6 +2174,8 @@ export class Hud {
         this.h.expedition(id, l === '1', l.length > 1 ? l : undefined)
       })
     }
+    const habMove = at('habmove')
+    if (habMove) return this.h.moveHabitat?.(habMove)
     const hab = at('habitat')
     if (hab) return this.h.buildHabitat(hab as Habitat)
     const food = at('food')

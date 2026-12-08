@@ -74,6 +74,54 @@ function cols(img: HTMLCanvasElement) {
   opaqueCols.set(img, c)
   return c
 }
+/** A picture's solid pixels (shadows and soft edges left out) and how many there are. */
+const masks = new WeakMap<HTMLCanvasElement, { a: Uint8Array; n: number }>()
+function maskOf(img: HTMLCanvasElement) {
+  let m = masks.get(img)
+  if (m) return m
+  const d = img.getContext('2d')!.getImageData(0, 0, img.width, img.height).data
+  const a = new Uint8Array(img.width * img.height)
+  let n = 0
+  for (let i = 0; i < a.length; i++) if (d[i * 4 + 3] > 120) (a[i] = 1), n++
+  m = { a, n: Math.max(1, n) }
+  masks.set(img, m)
+  return m
+}
+const SLIVER = 0.03
+/** How far (island px) a refused drop looks for the nearest open spot. */
+const SNAP = 24
+/** How many solid pixels two pictures share, each placed by its top-left corner. */
+function overlapPx(A: HTMLCanvasElement, ax: number, ay: number, B: HTMLCanvasElement, bx: number, by: number) {
+  ax = Math.round(ax)
+  ay = Math.round(ay)
+  bx = Math.round(bx)
+  by = Math.round(by)
+  const x0 = Math.max(ax, bx)
+  const x1 = Math.min(ax + A.width, bx + B.width)
+  const y0 = Math.max(ay, by)
+  const y1 = Math.min(ay + A.height, by + B.height)
+  if (x0 >= x1 || y0 >= y1) return 0
+  const ma = maskOf(A).a
+  const mb = maskOf(B).a
+  let n = 0
+  for (let y = y0; y < y1; y++)
+    for (let x = x0; x < x1; x++) if (ma[(y - ay) * A.width + (x - ax)] && mb[(y - by) * B.width + (x - bx)]) n++
+  return n
+}
+/** How many of a picture's solid pixels fall inside a box. */
+function inBox(A: HTMLCanvasElement, ax: number, ay: number, b: { x0: number; x1: number; y0: number; y1: number }) {
+  ax = Math.round(ax)
+  ay = Math.round(ay)
+  const x0 = Math.max(ax, Math.floor(b.x0))
+  const x1 = Math.min(ax + A.width, Math.ceil(b.x1))
+  const y0 = Math.max(ay, Math.floor(b.y0))
+  const y1 = Math.min(ay + A.height, Math.ceil(b.y1))
+  if (x0 >= x1 || y0 >= y1) return 0
+  const ma = maskOf(A).a
+  let n = 0
+  for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) if (ma[(y - ay) * A.width + (x - ax)]) n++
+  return n
+}
 const foot = (art: DecorArt, x: number, y: number): Oval => {
   const c = cols(art.img)
   const w = c.length ? c[c.length - 1] - c[0] + 1 : art.img.width
@@ -134,8 +182,8 @@ export function createArrange(d: Deps) {
   const spotOf = (slot: string) => (slot === HUT ? hutSpot() : isHab(slot) ? habitatSpot(habOf(slot), pos()) : pos()[slot] ?? P.slots.find((s) => s.id === slot)!)
   /** What a slot shows: its decoration, the hut, or a habitat. */
   const artOf = (slot: string) => (slot === HUT ? hutArt() : isHab(slot) ? habArt(habOf(slot)) : D().slots[slot] ? decorArt(D().slots[slot]!) : undefined)
-  /** Everything a decoration (or the habitat `except`, which is being moved) may not stand on. */
-  function blocked(except?: string): Oval[] {
+  /** Ground a piece may not stand on that has no picture to compare. */
+  function blocked(): Oval[] {
     const i = isl()
     if (P.friend) {
       const out: Oval[] = [{ x: i.tree.x, y: i.tree.y, rx: 12, ry: 6 }]
@@ -147,21 +195,13 @@ export function createArrange(d: Deps) {
       }
       return out
     }
+    // The tree, bush, tall grass and habitats are tested by their pixels in `fits`; these ovals are
+    // only for ground that has no picture to compare: the nest, the pier steps and the doorway.
     const out: Oval[] = [
-      { x: i.tree.x, y: i.tree.y, rx: 12, ry: 6 },
-      { x: i.bush.x, y: i.bush.y, rx: 13, ry: 5 },
-      { x: i.grassPatch.x, y: i.grassPatch.y, rx: i.grassPatch.r + 6, ry: i.grassPatch.r * 0.6 + 5 },
       { x: NEST.x, y: NEST.y, rx: 10, ry: 6 },
       { x: i.dock.x + i.dock.w / 2, y: i.dock.y0, rx: i.dock.w / 2 + 6, ry: 10 },
     ]
     if (scene.gate) out.push({ x: scene.gate.x, y: scene.gate.y, rx: 10, ry: 6 })
-    const size: Record<string, [number, number]> = { pond: [17, 9], spring: [15, 8], rocks: [19, 6], cave: [12, 6] }
-    for (const h of habs()) {
-      if (HAB + h === except) continue
-      const s = habitatSpot(h, pos())
-      if (h === 'grass') out.push({ x: s.x, y: s.y, rx: s.r + 6, ry: s.r * 0.6 + 5 })
-      else if (size[h]) out.push({ x: s.x, y: s.y, rx: size[h][0], ry: size[h][1] })
-    }
     if (game.save.island === 'home') out.push({ ...LANDMARK_SPOTS.pier, rx: 16, ry: 8 })
     return out
   }
@@ -175,52 +215,46 @@ export function createArrange(d: Deps) {
     return x > h.x - a.ax - 1 && x < h.x + a.img.width - a.ax + 1 && y > h.y - a.ay - 1 && y <= h.y
   }
   /** Can this decoration stand here: fully on land and clear of everything else? */
+  /** Why the last `fits` said no, for `__island.arrange.test` in dev. */
+  let why = ''
   function fits(slot: string, art: DecorArt, x: number, y: number) {
     const { top, edge } = isl()
     for (const c of cols(art.img)) {
       const X = x - art.ax + c
       // the tall grass is centred on its spot, so its lower half must be on land too
       const rows = slot === HAB + 'grass' ? [y, y - 3, y + Math.round(art.img.height - art.ay) - 3] : [y, y - 3]
-      for (const Y of rows) if (X < 0 || X >= W || Y < 0 || Y >= H || !top[Y * W + X] || edge[Y * W + X] < 2) return false
+      for (const Y of rows) if (X < 0 || X >= W || Y < 0 || Y >= H || !top[Y * W + X] || edge[Y * W + X] < 2) { why = 'off land'; return false }
     }
     const me = foot(art, x, y)
-    if (blocked(slot).some((b) => hits(me, b))) return false
-    if (slot !== HUT && onHut(art, x, y)) return false
-    // The box each picture covers on screen, from its opaque columns, shrunk a little so touching edges
-    // are fine. No two pictures may overlap at all (Paul, 2026-12-07: "things on top of each other"):
-    // the old rule only kept the front one off the back one's foot, which let a sign stand in a windmill.
-    const box = (a: DecorArt, px: number, py: number) => {
-      const c = cols(a.img)
-      const l = c[0] ?? 0
-      const r = c.length ? c[c.length - 1] + 1 : a.img.width
-      const b = { x0: px - a.ax + l + 2, x1: px - a.ax + r - 2, y0: py - a.ay + 3, y1: py + Math.max(0, a.img.height - a.ay) - 1 }
-      if (a.reach) {
-        b.x0 = Math.min(b.x0, px + a.reach.x0 + 2)
-        b.x1 = Math.max(b.x1, px + a.reach.x1 - 2)
-        b.y0 = Math.min(b.y0, py + a.reach.y0 + 2)
-      }
-      return b
+    { const bb = blocked().find((b) => hits(me, b)); if (bb) { why = 'ground'; return false } }
+    if (slot !== HUT && onHut(art, x, y)) { why = 'hut'; return false }
+    // No two pictures may stand in each other (Paul, 2026-12-07: "things on top of each other"), but
+    // the test is by their pixels, not their boxes: a tree's wide crown over a narrow trunk left no
+    // room on the lawn around it when boxes were compared, so nothing could be moved at all. A sliver
+    // of shared pixels (3% of the smaller picture) reads as depth and is allowed.
+    type Box = { x0: number; x1: number; y0: number; y1: number }
+    type Pic = { img: HTMLCanvasElement; ax: number; ay: number; reach?: Box }
+    const clashPic = (b: Pic, bx: number, by: number) => {
+      const shared = overlapPx(art.img, x - art.ax, y - art.ay, b.img, bx - b.ax, by - b.ay)
+      if (shared > SLIVER * Math.min(maskOf(art.img).n, maskOf(b.img).n)) return true
+      // turning sails are drawn live, beyond the picture: keep clear of their circle's box
+      const r1 = art.reach
+      const r2 = b.reach
+      if (r2 && inBox(art.img, x - art.ax, y - art.ay, { x0: bx + r2.x0, x1: bx + r2.x1, y0: by + r2.y0, y1: by + r2.y1 }) > SLIVER * maskOf(art.img).n) return true
+      if (r1 && inBox(b.img, bx - b.ax, by - b.ay, { x0: x + r1.x0, x1: x + r1.x1, y0: y + r1.y0, y1: y + r1.y1 }) > SLIVER * maskOf(b.img).n) return true
+      return false
     }
-    const mine = box(art, x, y)
-    // a sliver of overlap reads as depth (a roof edge behind a sail); more than a sliver of the smaller
-    // picture reads as one thing standing in the other
-    const area = (b: { x0: number; x1: number; y0: number; y1: number }) => Math.max(1, (b.x1 - b.x0) * (b.y1 - b.y0))
-    const clash = (b: { x0: number; x1: number; y0: number; y1: number }) => {
-      const w = Math.min(mine.x1, b.x1) - Math.max(mine.x0, b.x0)
-      const h = Math.min(mine.y1, b.y1) - Math.max(mine.y0, b.y0)
-      return w > 0 && h > 0 && w * h > 0.06 * Math.min(area(mine), area(b))
-    }
-    // the island's own tree, berry bush and tall grass are pictures too (the same boxes the ground keeps clear)
     {
       const { tree, bush, grassPatch: gp } = isl()
-      const fixed = [{ x0: tree.x - 24, y0: tree.y - 56, x1: tree.x + 24, y1: tree.y + 4 }]
+      const fa = scene.fixedArt
+      if (clashPic(fa.tree, tree.x, tree.y)) { why = 'tree'; return false }
       if (!P.friend) {
-        fixed.push({ x0: bush.x - 14, y0: bush.y - 16, x1: bush.x + 14, y1: bush.y + 3 })
-        if (gp.r > 0) fixed.push({ x0: gp.x - gp.r - 7, y0: gp.y - gp.r * 0.6 - 18, x1: gp.x + gp.r + 7, y1: gp.y + gp.r * 0.6 + 3 })
+        if (clashPic(fa.bush, bush.x, bush.y)) { why = 'bush'; return false }
+        // the island's tall grass: a patch of tufts, so its box
+        if (gp.r > 0 && inBox(art.img, x - art.ax, y - art.ay, { x0: gp.x - gp.r - 6, y0: gp.y - gp.r * 0.6 - 16, x1: gp.x + gp.r + 6, y1: gp.y + gp.r * 0.6 + 3 }) > SLIVER * maskOf(art.img).n) { why = 'tall grass'; return false }
       }
-      // the landmarks (Ember's volcano, Home's lighthouse and hut), the hut being moved excepted
-      if (slot !== HUT) for (const l of scene.landmarkList) fixed.push(box(l.art, l.x, l.y))
-      if (fixed.some(clash)) return false
+      // the landmarks (Ember's volcano, Home's hut), the hut being moved excepted
+      if (slot !== HUT) for (const l of scene.landmarkList) if (clashPic(l.art, l.x, l.y)) { why = 'landmark'; return false }
     }
     const others: [string, DecorArt][] = []
     for (const [s, id] of Object.entries(D().slots)) {
@@ -230,14 +264,13 @@ export function createArrange(d: Deps) {
     for (const h of habs()) if (HAB + h !== slot) others.push([HAB + h, habArt(h)])
     for (const [s, a] of others) {
       const p = spotOf(s)
-      if (hits(me, foot(a, p.x, p.y))) return false
-      if (clash(box(a, p.x, p.y))) return false
+      if (clashPic(a, p.x, p.y)) { why = s; return false }
     }
     return true
   }
   /** The nearest spot this decoration fits, searching outward from (x, y). */
-  function nearestFit(slot: string, art: DecorArt, x: number, y: number) {
-    for (let r = 0; r < 120; r += 2)
+  function nearestFit(slot: string, art: DecorArt, x: number, y: number, maxR = 120) {
+    for (let r = 0; r < maxR; r += 2)
       for (let k = 0; k < Math.max(1, r * 3); k++) {
         const a = (k / Math.max(1, r * 3)) * Math.PI * 2
         const px = Math.round(x + Math.cos(a) * r)
@@ -344,6 +377,11 @@ export function createArrange(d: Deps) {
   const up = (e: PointerEvent) => {
     if (!active || !drag) return
     e.preventDefault()
+    if (drag.moved && !drag.ok) {
+      // a drop just off an open spot lands on the nearest one instead of being refused
+      const at = nearestFit(drag.slot, artOf(drag.slot)!, drag.x, drag.y, SNAP)
+      if (at) Object.assign(drag, at, { ok: true })
+    }
     if (drag.moved && drag.ok) {
       if (drag.slot === HUT) game.save.hutAt = { x: drag.x, y: drag.y }
       else pos()[drag.slot] = { x: drag.x, y: drag.y }
@@ -443,6 +481,9 @@ export function createArrange(d: Deps) {
     get active() {
       return active
     },
+    /** The habitat slot (`hab:<id>`) whose picture is under a point, for a double-click. */
+    habitatAt: (x: number, y: number) => habAt(x, y)?.slot ?? null,
+    test: (slot: string, x: number, y: number) => { why = ''; const a = artOf(slot); return a ? fits(slot, a, x, y) || why : 'no art' },
     /** Move any decoration standing where the rebuilt hut goes to the nearest place it fits. */
     makeRoomForHut() {
       const s = D()

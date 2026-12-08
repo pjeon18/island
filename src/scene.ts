@@ -119,6 +119,10 @@ export class Scene {
   private tall = paintTallGrass()
   private lantern = paintLantern()
   private tufts: Tuft[] = []
+  /** The island's own tree and berry bush pictures, for arrange mode's overlap test. */
+  get fixedArt() {
+    return { tree: this.tree, bush: this.bush }
+  }
   private glints: Glint[] = []
   private rustle = 0
   private rand = rng(7)

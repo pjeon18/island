@@ -3306,7 +3306,28 @@ function guestUpdate(dt: number) {
 
 // ---------- drawing ----------
 const scratch = document.createElement('canvas')
+/**
+ * How much smaller a big Pokémon is drawn down here (Paul, 2026-12-07: Lapras's sprite "was just
+ * bigger than all of the other pokemon in the dungeon"). The sprites are drawn at their own size,
+ * and a few, like Lapras at 43 px across, dwarf the rest at about 28. Anything wider than BIG_W is
+ * drawn down to it. Bosses and minibosses keep their size: looming is their job.
+ */
+const BIG_W = 32
+function sizeOf(a: Actor) {
+  if (a.boss || a.mini) return 1
+  const b = bodyBox(a.dex, a.sp.anims.Idle)
+  const w = b.r - b.l
+  return w > BIG_W ? BIG_W / w : 1
+}
+/** drawFrame at a scale, foot point fixed, pixels kept hard. */
+function drawFrameAt(g: CanvasRenderingContext2D, anim: Species['anims']['Idle'], f: number, dir: number, x: number, y: number, k: number) {
+  if (k === 1) return drawFrame(g, anim, f, dir, x, y)
+  const row = anim.rows === 1 ? 0 : dir % anim.rows
+  g.imageSmoothingEnabled = false
+  g.drawImage(anim.img, f * anim.w, row * anim.h, anim.w, anim.h, Math.round(x - anim.ax * k), Math.round(y - anim.ay * k), Math.round(anim.w * k), Math.round(anim.h * k))
+}
 function drawActor(g: CanvasRenderingContext2D, a: Actor, cx: number, cy: number) {
+  const k = sizeOf(a)
   const A = a.sp.anims
   const anim = a.dead || a.sleep > 0 ? A.Sleep ?? A.Idle : a.hop > 0 && A.Hop ? A.Hop : a.moving ? A.Walk : A.Idle
   const t = a.hop > 0 ? 0.3 - a.hop : a.moving ? a.t * (a.dash > 0 ? 2 : 0.8) : a.t
@@ -3342,13 +3363,14 @@ function drawActor(g: CanvasRenderingContext2D, a: Actor, cx: number, cy: number
                 : 'rgba(255,170,130,0.32)'
               : 'rgba(255,236,190,0.35)'
     sg.fillRect(0, 0, anim.w, anim.h)
-    g.drawImage(scratch, Math.round(x - anim.ax), Math.round(y - anim.ay))
-  } else drawFrame(g, anim, f, a.dir, x, y)
+    g.imageSmoothingEnabled = false
+    g.drawImage(scratch, Math.round(x - anim.ax * k), Math.round(y - anim.ay * k), Math.round(anim.w * k), Math.round(anim.h * k))
+  } else drawFrameAt(g, anim, f, a.dir, x, y, k)
   // a status shows as a small mark over its head, in the status's colour, pulsing slowly
   // your side shows a support move's lift (orange) and guard (pale blue) the same way (v3)
   if (!a.dead) {
     const marks = (a.side === 'foe' ? [a.burn > 0 && '#ff9a50', a.poison > 0 && '#c070e8', a.para > 0 && '#ffe040', (a.slow > 0 || a.frozen > 0) && '#80c8ff'] : [a.buff > 0 && '#ff8a40', a.ward > 0 && '#a8d8ff']).filter(Boolean) as string[]
-    const top = Math.round(y - anim.ay - 3)
+    const top = Math.round(y - anim.ay * k - 3)
     marks.forEach((c, i) => {
       g.globalAlpha = 0.65 + 0.35 * Math.sin(a.t * 3 + i)
       g.fillStyle = c
@@ -3356,7 +3378,7 @@ function drawActor(g: CanvasRenderingContext2D, a: Actor, cx: number, cy: number
     })
   }
   g.globalAlpha = 1
-  return { anim, f }
+  return { anim, f, k }
 }
 /**
  * A health bar over the head of the Pokémon you steer (Paul, 2026-12-04: "easy to know how much
@@ -3627,8 +3649,8 @@ function render() {
     items.push({
       y: a.y,
       draw: () => {
-        const { anim, f } = drawActor(fg, a, cx, cy)
-        drawFrame(ng, { ...anim, img: normalMapFor(anim.img) as unknown as HTMLImageElement }, f, a.dir, a.x - cx, a.y - cy)
+        const { anim, f, k } = drawActor(fg, a, cx, cy)
+        drawFrameAt(ng, { ...anim, img: normalMapFor(anim.img) as unknown as HTMLImageElement }, f, a.dir, a.x - cx, a.y - cy, k)
       },
     })
   }

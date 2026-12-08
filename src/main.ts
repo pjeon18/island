@@ -943,6 +943,9 @@ canvas.addEventListener('dblclick', (e) => {
   const y = ((e.clientY - r.top) / r.height) * H
   const d = decorAt(scene, x, y)
   if (d) return arrange.open(undefined, d.slot)
+  // a habitat too (2026-12-07)
+  const hab = arrange.habitatAt(x, y)
+  if (hab) return arrange.open(undefined, hab)
 
 })
 /** A lamp's reach: how far its light spreads at night (Paul, 2026-11-30). */
@@ -3098,6 +3101,7 @@ async function boot() {
       dropInvite,
       joinFriendIsland: (code) => flyToFriendIsland(code),
       arrange: () => arrange.open(),
+      moveHabitat: (id) => arrange.open(undefined, `hab:${id}`),
       islandArrow,
       storeDecor: (id) => {
         const from = decorSlotOf(id)

@@ -377,10 +377,10 @@ Read `docs/GAME_DESIGN.md` first: it is the game loop and core features from Pau
 - Keep big final forms off the roster unless they fit. Gyarados has a 72×128 frame, so Magikarp was swapped for Hoppip.
 
 ## Round of 2026-12-07 (docs/FIXES_2026-12-07.md)
-- **Habitats move in arrange mode** as slots `hab:<id>`, stored in `save.decor.pos` (`habitatSpot`). Arrange's `fits` refuses any overlap beyond a sliver, including the tree, bush, tall grass, landmarks and the windmill's sails (`DecorArt.reach`); `arrange.settle()` runs at load (after `syncLandmarks`) and moves anything standing on something, never storing it.
+- **Habitats move in arrange mode** as slots `hab:<id>`, stored in `save.decor.pos` (`habitatSpot`); Island → Habitats → Move, or double-click one. Arrange's `fits` refuses pictures sharing more than 3% of their solid pixels (`SLIVER`, by pixels, not boxes), including the tree, bush, tall grass, landmarks and the windmill's sails (`DecorArt.reach`); ovals only guard the nest, pier steps, dock and doorway. A refused drop snaps to the nearest open spot within 24 px (`SNAP`). `__island.arrange.test(slot, x, y)` names what blocks a spot. `arrange.settle()` runs at load (after `syncLandmarks`) and moves anything standing on something, never storing it.
 - **Ground scatter** (`groundScatter`) places flowers and low grass only where the whole picture is on open lawn, and the scene rebuilds the ground when things move (`refreshGround`).
 - **Friend Island waterfall:** `IslandLayout.fall`, painted in `buildSky`, animated by `Scene.drawFall`.
 - **Invites** wait at the top of Friends for a minute (`liveInvites`, `INVITE_TTL`).
-- **Dungeon:** a guest's lobby doesn't redraw over an open picker; a guest whose Pokémon are all down keeps sending a heartbeat so the host doesn't drop them; ten shots splash (`SPLASH` in moves.ts).
+- **Dungeon:** big party members and ordinary foes are drawn no wider than 32 px (`sizeOf`, `BIG_W` in play.ts; Lapras was 43); a guest's lobby doesn't redraw over an open picker; a guest whose Pokémon are all down keeps sending a heartbeat so the host doesn't drop them; ten shots splash (`SPLASH` in moves.ts).
 - Dev handle: `__island.arrange` (open, settle, close).
 
