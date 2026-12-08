@@ -264,9 +264,12 @@ function shapeOf(name: string, im: ImageData) {
 function groundScatter(p: Pix, lawn: (x: number, y: number) => boolean, clear: Clear[], rnd: () => number, area: [number, number, number, number]) {
   const placed: [number, number, number, number][] = []
   const hit = (a: [number, number, number, number], b: [number, number, number, number]) => a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3]
-  return (names: string[], n: number, pad: number) => {
+  // `gap`: extra room kept between two particles (each adds its own), apart from `pad`, which keeps
+  // a particle off the rim and off things that stand on the lawn
+  return (names: string[], n: number, pad: number, gap = 0) => {
     let k = 0
-    for (let tries = 0; tries < 2500 && k < n; tries++) {
+    // enough tries that the count, not luck, decides how many land on a roomy island
+    for (let tries = 0; tries < 8000 && k < n; tries++) {
       const x = Math.round(area[0] + rnd() * (area[1] - area[0]))
       const y = Math.round(area[2] + rnd() * (area[3] - area[2]))
       const name = names[k % names.length]
@@ -289,9 +292,10 @@ function groundScatter(p: Pix, lawn: (x: number, y: number) => boolean, clear: C
       if (!pts.every(([px, py]) => lawn(px, py))) continue
       if (!shape.every(([dx, dy]) => lawn(x0 + dx, y0 + dy))) continue
       if (clear.some((c) => (isBox(c) ? hit(box, [c.x0 - 1, c.y0 - 1, c.x1 + 1, c.y1 + 1]) : Math.hypot(x - c.x, (y - c.y) * 1.4) < c.r * 0.75 + pad))) continue
-      if (placed.some((q) => hit(box, q))) continue
+      const room: [number, number, number, number] = [box[0] - gap, box[1] - gap, box[2] + gap, box[3] + gap]
+      if (placed.some((q) => hit(room, q))) continue
       blit(p, im, x0, y0)
-      placed.push(box)
+      placed.push(room)
       k++
     }
   }
@@ -441,10 +445,12 @@ export function buildIsland(keepClear: Clear[] = []): IslandLayout {
   const warm = currentSeason === 'autumn' && islandId === 'home'
   // flowers first, then the low grass fills what is left, so a crowded island keeps its flowers
   if (islandId === 'home') {
-    scatter(warm ? ['leaves-orange', 'leaves-heap'] : ['flower1', 'flower3', 'flower0'], 3, 2)
-    scatter(warm ? ['small3', 'small5', 'small0'] : ['small0', 'small1', 'small2', 'small3', 'small4', 'small5'], 14, 1)
+    scatter(warm ? ['leaves-orange', 'leaves-heap'] : ['flower1', 'flower3', 'flower0'], 3, 2, 1)
+    scatter(warm ? ['small3', 'small5', 'small0'] : ['small0', 'small1', 'small2', 'small3', 'small4', 'small5'], 12, 1, 1)
   }
-  scatter(['tuft'], 30, 0)
+  // a little fewer and further apart (Paul, 2026-12-07: "too dense", "spaced out a little more"):
+  // each particle keeps a pixel of its own around it, so two are at least 2 px apart
+  scatter(['tuft'], 25, 0, 1)
 
   // ---------- the water's layers (after Kimo's water thread, 2026-11-18) ----------
   // water uses a few fixed tones and each layer swaps one for another, never blends
@@ -873,9 +879,9 @@ function buildSky(keepClear: Clear[]): IslandLayout {
     { x0: fx0 - 3, y0: pool.y, x1: fx1 + 3, y1: H },
   ]
   const scatter = groundScatter(p, lawn, busy, rnd, [20, 220, 34, 124])
-  scatter(['flower1', 'flower3'], 3, 2)
-  scatter(['small1', 'small2', 'small4', 'small0'], 16, 1)
-  scatter(['tuft'], 22, 0)
+  scatter(['flower1', 'flower3'], 3, 2, 1)
+  scatter(['small1', 'small2', 'small4', 'small0'], 14, 1, 1)
+  scatter(['tuft'], 18, 0, 1)
 
   const off = { x: -40, y: -40 }
   const blockers: { x: number; y: number; r: number }[] = []

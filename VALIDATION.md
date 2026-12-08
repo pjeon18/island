@@ -4,6 +4,7 @@
 - Shop: tapping each good leaves the menu where it was; every good's details fit the fixed 92 px box; Back sits beside the name.
 - Habitats: dragged the pond in arrange mode on Home; it saved as `hab:pond` and the ground rebuilt around it. A drop on another thing is refused ("It doesn't fit there.").
 - Habitats, second pass (after "we cant rearrange habitats at all?"): with real clicks, Island → Habitats → Move opened arrange mode with the pond chosen; the pond then dragged beside the tree and the cave into the pond's old place, both on the full endgame save (seven decorations, four habitats). A grid of test drops shows where the pond can go and what blocks the rest. From an emptied position list, settle moved the umbrella off the berry bush and the tall grass out of its way, with nothing overlapping.
+- Ground plants: counted per island in the browser after the change (empty Home 37, Frost Isle 25, Ember Cove 25, Friend Island 35) with screenshots of each; none touch.
 - Dungeon sizes: in Pier Hollow, Lapras now stands about Charizard's size beside Pidgeot.
 - Overlaps: from the default layout, settle moved the sign out of the windmill's sails and nothing was stored. Screenshots of Home, Ember Cove (volcano clear, umbrella moved off it), Frost Isle (every habitat plus eight decorations) and the Friend Island show nothing standing in anything else.
 - Waterfall: two frames on the Friend Island show the streaks moving down, the ribbon thinning below the rock and the mist.
