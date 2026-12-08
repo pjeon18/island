@@ -5,7 +5,7 @@ import { Clear, FALL_WATER, H, ISLAND_SCALE, IslandLayout, PAL, TUFT, W, buildIs
 import { hash2, rng } from './pixel'
 import { DecorArt, SLOTS, decorArt } from './decor'
 import type { Species } from './sprites'
-import type { FindKind, Habitat, Weather } from './game'
+import type { AskKind, FindKind, Habitat, Weather } from './game'
 import { HABITAT_SPOTS, HabitatArt, baitArt, habitatArt, habitatSpot, paintGate } from './habitats'
 import { CRATER_SPOT, DRAWN_LANDMARKS, LANDMARK_SPOTS } from './landmarks'
 import { FLAT, Light, applyLighting, normalMapFor } from './lighting'
@@ -35,8 +35,91 @@ function paintFind(kind: FindKind) {
   return c
 }
 const FIND_IMG = Object.fromEntries((Object.keys(FIND_ART) as FindKind[]).map((k) => [k, paintFind(k)])) as Record<FindKind, HTMLCanvasElement>
-/** Where eggs rest, with the Day Care pair beside it: open ground east of the windmill. */
-export const NEST = onIsland(114, 66)
+/** How far above its feet a Pokémon's head is: the first solid row of its standing frame. */
+const heads = new WeakMap<CanvasImageSource, number>()
+function headHeight(a: { img: CanvasImageSource; w: number; h: number; ay: number }) {
+  let top = heads.get(a.img)
+  if (top === undefined) {
+    const c = document.createElement('canvas')
+    c.width = a.w
+    c.height = a.h
+    const cg = c.getContext('2d', { willReadFrequently: true })!
+    cg.drawImage(a.img, 0, 0, a.w, a.h, 0, 0, a.w, a.h)
+    const d = cg.getImageData(0, 0, a.w, a.h).data
+    top = 0
+    find: for (let y = 0; y < a.h; y++) for (let x = 0; x < a.w; x++) if (d[(y * a.w + x) * 4 + 3] > 60) { top = y; break find }
+    heads.set(a.img, top)
+  }
+  return Math.max(8, a.ay - top)
+}
+/**
+ * A request's bubble, 11 by 10 with its tail: warm white with an outline in the darkest tone of its
+ * own cream, and inside, what is wanted: a heart for a pat, a berry, a food, a star, three dots for
+ * a session together and two faces for a meeting.
+ */
+function drawAskBubble(g: CanvasRenderingContext2D, x: number, y: number, kind: AskKind) {
+  const line = '#8c7c64'
+  g.fillStyle = line
+  g.fillRect(x + 1, y, 9, 1)
+  g.fillRect(x + 1, y + 7, 9, 1)
+  g.fillRect(x, y + 1, 1, 6)
+  g.fillRect(x + 10, y + 1, 1, 6)
+  g.fillRect(x + 4, y + 8, 2, 1)
+  g.fillRect(x + 4, y + 9, 1, 1)
+  g.fillStyle = '#fffaf0'
+  g.fillRect(x + 1, y + 1, 9, 6)
+  g.fillRect(x + 5, y + 7, 1, 1)
+  const ix = x + 3
+  const iy = y + 2
+  const px = (c: string, pts: [number, number][]) => {
+    g.fillStyle = c
+    for (const [a, b] of pts) g.fillRect(ix + a, iy + b, 1, 1)
+  }
+  if (kind === 'pat')
+    px('#e84a6a', [[0, 0], [1, 0], [3, 0], [4, 0], [0, 1], [1, 1], [2, 1], [3, 1], [4, 1], [1, 2], [2, 2], [3, 2], [2, 3]])
+  else if (kind === 'berry' || kind === 'food') {
+    const c = kind === 'berry' ? '#3a78c8' : '#e8743a'
+    px(c, [[1, 1], [2, 1], [3, 1], [1, 2], [2, 2], [3, 2], [2, 3]])
+    px(kind === 'berry' ? '#9ac8f0' : '#f8b888', [[1, 1]])
+    px('#5aa848', [[2, 0], [3, 0]])
+  } else if (kind === 'star') {
+    px('#e8b020', [[2, 0], [0, 1], [1, 1], [2, 1], [3, 1], [4, 1], [1, 2], [2, 2], [3, 2], [1, 3], [3, 3]])
+    px('#fff0a0', [[2, 1]])
+  } else if (kind === 'focus') px('#7a6a52', [[0, 2], [2, 2], [4, 2]])
+  // a meeting: two small faces side by side (a "!" is the wild visitors' mark)
+  else {
+    px('#e8743a', [[0, 1], [1, 1], [0, 2], [1, 2]])
+    px('#4a8ad0', [[3, 1], [4, 1], [3, 2], [4, 2]])
+  }
+}
+/** Where eggs rest by default, with the Day Care pair beside it: open ground east of the windmill. */
+export const NEST_SPOT = onIsland(114, 66)
+/**
+ * Where the nest stands now. It moves in arrange mode (Paul, 2026-12-07: "The egg holder on the
+ * island should be clickable to see the eggs and moveable"), kept per island as `decor.pos.nest`
+ * beside the decorations' and habitats' spots. Everything that reads NEST.x and NEST.y follows it.
+ */
+export const NEST = { ...NEST_SPOT }
+/** The straw nest as a picture (8 px left of and 6 px above its foot), for drawing and dragging. */
+let nestImg: HTMLCanvasElement | null = null
+export function nestArt() {
+  if (!nestImg) {
+    const c = document.createElement('canvas')
+    c.width = 16
+    c.height = 8
+    const g = c.getContext('2d')!
+    const straw = ['#c8964c', '#e0b468', '#a87838']
+    for (let i = -7; i <= 7; i++) {
+      const h = Math.round(Math.sqrt(1 - (i / 8) ** 2) * 2.4)
+      g.fillStyle = straw[(i + 9) % 3]
+      g.fillRect(8 + i, 6 - h, 1, h + 1)
+    }
+    g.fillStyle = '#8a6030'
+    g.fillRect(2, 7, 13, 1)
+    nestImg = c
+  }
+  return { img: nestImg, ax: 8, ay: 6 }
+}
 interface Drop {
   x: number
   y: number
@@ -143,6 +226,8 @@ export class Scene {
   private habTufts: Tuft[] = []
   /** A habitat being dragged in arrange mode is hidden; its ghost follows the pointer. */
   hiddenHabitat: Habitat | null = null
+  /** The nest is hidden while its ghost follows the pointer in arrange mode. */
+  nestHidden = false
   private decorBlockers: { x: number; y: number; r: number }[] = []
   private bait: { img: HTMLCanvasElement; x: number; y: number } | null = null
   /** The dungeon doorway in the cliff beside the pier steps (stage 6). */
@@ -155,6 +240,8 @@ export class Scene {
   festival = false // ten hours with friends this week: paper lanterns at night (L12)
   private lanternOn = false
   private lanternLitAt = -10
+  /** Pokémon with a request open (by Mon id), each shown with a bubble over its head. */
+  askFor = new Map<string, AskKind>()
   /** Little hearts that float up when you pet a Pokémon. */
   hearts: { x: number; y: number; t: number }[] = []
   /** Pokémon that give off light at night (fire types), by dex4; set by main.ts from the roster. */
@@ -511,6 +598,9 @@ export class Scene {
    * decoration spots as `hab:<id>`, else on its fixed spot.
    */
   setHabitats(ids: Habitat[], pos: Record<string, { x: number; y: number }> = {}) {
+    // the nest stands where it was moved to on this island, like the habitats
+    NEST.x = pos.nest?.x ?? NEST_SPOT.x
+    NEST.y = pos.nest?.y ?? NEST_SPOT.y
     this.habitats = ids.map((id) => {
       const spot = habitatSpot(id, pos)
       return { id, x: spot.x, y: spot.y, art: habitatArt(id) }
@@ -737,7 +827,8 @@ export class Scene {
         },
       })
     }
-    if (this.nest.show) items.push({ y: NEST.y, draw: () => this.drawNest(g) })
+    // arrange mode shows the nest even when empty, so it can be moved
+    if ((this.nest.show || this.arranging) && !this.nestHidden && !this.sky) items.push({ y: NEST.y, draw: () => this.drawNest(g) })
     if (this.gate) {
       const gt = this.gate
       const a = this.gateArt
@@ -876,6 +967,14 @@ export class Scene {
       if (gl) d.art.live?.(g, d.x, d.y, this.time, night)
     }
     for (const c of this.creatures) c.drawZs(g)
+    // a request: a small speech bubble over the head, bobbing gently, with what it wants inside
+    for (const c of this.creatures) {
+      const kind = c.monId ? this.askFor.get(c.monId) : undefined
+      if (!kind || c.hidden || c.state === 'leave') continue
+      const x = Math.round(c.x - 5)
+      const y = Math.round(c.y - headHeight(c.sp.anims.Idle) - 12 + Math.sin(this.time * 2.2 + c.x) * 1)
+      drawAskBubble(g, x, y, kind)
+    }
     // hearts from petting: a 5×4 pixel heart that rises and fades
     for (const h of this.hearts) {
       const k = h.t / 1.4
@@ -974,18 +1073,17 @@ export class Scene {
     return out
   }
 
+  /** Is a point on the nest (with its eggs), while it shows? For a tap that opens the eggs. */
+  nestAt(x: number, y: number) {
+    if (!this.nest.show || this.sky) return false
+    return Math.abs(x - NEST.x) <= 8 && y >= NEST.y - 8 && y <= NEST.y + 3
+  }
   /** A straw nest; eggs close to hatching rock gently. */
   private drawNest(g: CanvasRenderingContext2D) {
     const x = NEST.x
     const y = NEST.y
-    const straw = ['#c8964c', '#e0b468', '#a87838']
-    for (let i = -7; i <= 7; i++) {
-      const h = Math.round(Math.sqrt(1 - (i / 8) ** 2) * 2.4)
-      g.fillStyle = straw[(i + 9) % 3]
-      g.fillRect(x + i, y - h, 1, h + 1)
-    }
-    g.fillStyle = '#8a6030'
-    g.fillRect(x - 6, y + 1, 13, 1)
+    const a = nestArt()
+    g.drawImage(a.img, x - a.ax, y - a.ay)
     this.nest.eggs.slice(0, 3).forEach((p, i) => {
       const ex = x - 5 + i * 5
       const rock = p > 0.85 ? Math.round(Math.sin(this.time * 5 + i) * 1) : 0

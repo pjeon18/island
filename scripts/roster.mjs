@@ -195,8 +195,55 @@ export const LINES = [
   { dex: 932, rarity: 'uncommon', islands: ['ember'], needs: 'rocks' }, // Nacli
   { dex: 935, rarity: 'rare', islands: ['ember'] }, // Charcadet
 
+  // ---------- Ruin Isle (2026-12-07, docs/feedback-2026-12-07/NEXT_ISLANDS.md option B) ----------
+  { dex: 355, rarity: 'common', islands: ['ruin'], time: 'night' }, // Duskull
+  { dex: 177, rarity: 'common', islands: ['ruin'], time: 'morning' }, // Natu
+  { dex: 436, rarity: 'common', islands: ['ruin'] }, // Bronzor
+  { dex: 343, rarity: 'common', islands: ['ruin'] }, // Baltoy
+  { dex: 167, rarity: 'common', islands: ['ruin'], time: 'night' }, // Spinarak
+  { dex: 46, rarity: 'common', islands: ['ruin'], needs: 'moss' }, // Paras
+  { dex: 96, rarity: 'uncommon', islands: ['ruin'] }, // Drowzee
+  { dex: 353, rarity: 'uncommon', islands: ['ruin'], time: 'night' }, // Shuppet
+  { dex: 48, rarity: 'uncommon', islands: ['ruin'], needs: 'moss' }, // Venonat
+  { dex: 708, rarity: 'uncommon', islands: ['ruin'], needs: 'moss' }, // Phantump
+  { dex: 200, rarity: 'uncommon', islands: ['ruin'], needs: 'shrine', time: 'night' }, // Misdreavus
+  { dex: 63, rarity: 'uncommon', islands: ['ruin'], needs: 'shrine' }, // Abra
+  { dex: 302, rarity: 'rare', islands: ['ruin'] }, // Sableye
+
+  // ---------- Storm Peak (2026-12-07, option A) ----------
+  { dex: 100, rarity: 'common', islands: ['storm'] }, // Voltorb
+  { dex: 309, rarity: 'common', islands: ['storm'] }, // Electrike
+  { dex: 278, rarity: 'common', islands: ['storm'], time: 'morning' }, // Wingull
+  { dex: 333, rarity: 'common', islands: ['storm'], time: 'morning' }, // Swablu
+  { dex: 417, rarity: 'common', islands: ['storm'] }, // Pachirisu
+  { dex: 311, rarity: 'uncommon', islands: ['storm'] }, // Plusle
+  { dex: 312, rarity: 'uncommon', islands: ['storm'] }, // Minun
+  { dex: 198, rarity: 'uncommon', islands: ['storm'], time: 'night' }, // Murkrow
+  { dex: 227, rarity: 'uncommon', islands: ['storm'], needs: 'rocks' }, // Skarmory
+  { dex: 595, rarity: 'uncommon', islands: ['storm'], needs: 'tower' }, // Joltik
+  { dex: 239, rarity: 'rare', islands: ['storm'] }, // Elekid
+  { dex: 479, rarity: 'rare', islands: ['storm'], needs: 'tower' }, // Rotom
+  { dex: 374, rarity: 'rare', islands: ['storm'] }, // Beldum
+
+  // ---------- Coral Atoll (2026-12-07, option C) ----------
+  { dex: 370, rarity: 'common', islands: ['reef'], time: 'morning' }, // Luvdisc
+  { dex: 456, rarity: 'common', islands: ['reef'] }, // Finneon
+  { dex: 341, rarity: 'common', islands: ['reef'] }, // Corphish
+  { dex: 120, rarity: 'common', islands: ['reef'], time: 'night' }, // Staryu
+  { dex: 170, rarity: 'common', islands: ['reef'], time: 'night' }, // Chinchou
+  { dex: 209, rarity: 'uncommon', islands: ['reef'] }, // Snubbull
+  { dex: 366, rarity: 'uncommon', islands: ['reef'] }, // Clamperl
+  { dex: 458, rarity: 'uncommon', islands: ['reef'] }, // Mantyke
+  { dex: 688, rarity: 'uncommon', islands: ['reef'], needs: 'rocks' }, // Binacle
+  { dex: 690, rarity: 'uncommon', islands: ['reef'], needs: 'coral' }, // Skrelp
+  { dex: 779, rarity: 'uncommon', islands: ['reef'], needs: 'coral' }, // Bruxish
+  { dex: 371, rarity: 'rare', islands: ['reef'] }, // Bagon
+
   // ---------- guardians ----------
   { dex: 143, guardian: 'home' }, // Snorlax, asleep across the end of the pier
   { dex: 131, guardian: 'frost' }, // Lapras, resting by the Frost Isle pier
   { dex: 59, guardian: 'ember' }, // Arcanine, at the mouth of Ember Cove's crater
+  { dex: 442, guardian: 'ruin' }, // Spiritomb, bound to the keystone at the heart of the ruins
+  { dex: 462, guardian: 'storm' }, // Magnezone, at the top of the weather tower
+  { dex: 230, guardian: 'reef' }, // Kingdra, at the bottom of the trench
 ]

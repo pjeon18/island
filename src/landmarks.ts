@@ -259,3 +259,45 @@ export function craterArt(): DecorArt {
   cache.set('crater', a)
   return a
 }
+
+/**
+ * Ruin Isle's empty plinth (2026-12-07), on the island's north-east shoulder where Ember's crater
+ * stands: a stepped stone base with two broken column stubs and nothing on top. It is where a
+ * fountain could stand later (Paul's wish idea); for now it is only ruins. Outlined in the stone's
+ * own darkest tone.
+ */
+export const PLINTH_SPOT = onIsland(181, 68)
+export function plinthArt(): DecorArt {
+  const have = cache.get('plinth')
+  if (have) return have
+  const p = new Pix(30, 26)
+  const out: RGB = hex('#3c3a46')
+  const moss: RGB = hex('#6a9a4a')
+  const fill = (x0: number, y0: number, w: number, h: number, c: RGB) => {
+    for (let y = y0; y < y0 + h; y++) for (let x = x0; x < x0 + w; x++) p.set(x, y, c)
+  }
+  // two steps
+  fill(0, 19, 30, 7, out)
+  fill(1, 20, 28, 5, PAL.stone)
+  fill(1, 20, 28, 1, PAL.stoneLight)
+  fill(4, 14, 22, 6, out)
+  fill(5, 15, 20, 4, PAL.stone)
+  fill(5, 15, 20, 1, PAL.stoneLight)
+  // two broken column stubs, one taller than the other
+  for (const [x, top] of [[6, 4], [20, 8]] as [number, number][]) {
+    fill(x - 1, top - 1, 6, 16 - top, out)
+    fill(x, top, 4, 15 - top, PAL.stone)
+    fill(x, top, 1, 15 - top, PAL.stoneLight)
+    fill(x + 3, top, 1, 15 - top, PAL.stoneDark)
+    // a broken, uneven top
+    p.set(x + 2, top, out)
+    p.set(x + 3, top, out)
+  }
+  // cracks and moss
+  for (const [x, y] of [[12, 22], [13, 23], [22, 21]]) p.set(x, y, PAL.stoneDark)
+  for (const [x, y] of [[2, 20], [3, 20], [26, 20], [9, 15], [17, 15], [6, 4], [7, 4]]) p.set(x, y, moss)
+  for (let x = 0; x < 30; x++) if (bayer(x, 25) > 0.6) p.set(x, 25, PAL.stoneDark)
+  const a: DecorArt = { img: p.toCanvas(), ax: 15, ay: 24, r: 14 }
+  cache.set('plinth', a)
+  return a
+}

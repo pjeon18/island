@@ -1,0 +1,382 @@
+{
+ "v": 1,
+ "id": "sunken-ruins",
+ "name": "Sunken Ruins",
+ "theme": "ruins",
+ "w": 64,
+ "h": 44,
+ "dark": 0.78,
+ "pieces": [
+  {
+   "id": "ujzde8g",
+   "type": "room",
+   "x": 4,
+   "y": 18,
+   "w": 8,
+   "h": 7
+  },
+  {
+   "id": "xd6ncf1",
+   "type": "room",
+   "x": 11,
+   "y": 20,
+   "w": 8,
+   "h": 2
+  },
+  {
+   "id": "0epf91d",
+   "type": "room",
+   "x": 18,
+   "y": 14,
+   "w": 12,
+   "h": 12
+  },
+  {
+   "id": "hodzdoc",
+   "type": "pond",
+   "x": 20,
+   "y": 16,
+   "w": 3,
+   "h": 3
+  },
+  {
+   "id": "9is0j8h",
+   "type": "pond",
+   "x": 25,
+   "y": 16,
+   "w": 3,
+   "h": 3
+  },
+  {
+   "id": "t9lgmxg",
+   "type": "grass",
+   "x": 21,
+   "y": 22,
+   "w": 6,
+   "h": 2
+  },
+  {
+   "id": "9edn581",
+   "type": "room",
+   "x": 23,
+   "y": 6,
+   "w": 2,
+   "h": 9
+  },
+  {
+   "id": "u33xtpl",
+   "type": "room",
+   "x": 17,
+   "y": 2,
+   "w": 14,
+   "h": 6
+  },
+  {
+   "id": "pft75v2",
+   "type": "room",
+   "x": 23,
+   "y": 25,
+   "w": 2,
+   "h": 7
+  },
+  {
+   "id": "seh60kv",
+   "type": "cavern",
+   "x": 16,
+   "y": 31,
+   "w": 15,
+   "h": 9
+  },
+  {
+   "id": "j50ce9u",
+   "type": "pond",
+   "x": 26,
+   "y": 35,
+   "w": 3,
+   "h": 2
+  },
+  {
+   "id": "vw53efr",
+   "type": "room",
+   "x": 29,
+   "y": 19,
+   "w": 11,
+   "h": 2
+  },
+  {
+   "id": "4edt2sy",
+   "type": "room",
+   "x": 39,
+   "y": 12,
+   "w": 10,
+   "h": 15
+  },
+  {
+   "id": "wb3wkh5",
+   "type": "grass",
+   "x": 41,
+   "y": 14,
+   "w": 4,
+   "h": 3
+  },
+  {
+   "id": "dnsipzz",
+   "type": "wall",
+   "x": 43,
+   "y": 19,
+   "w": 2,
+   "h": 2
+  },
+  {
+   "id": "5fk2z9r",
+   "type": "room",
+   "x": 48,
+   "y": 18,
+   "w": 4,
+   "h": 2
+  },
+  {
+   "id": "i19r0wy",
+   "type": "cavern",
+   "x": 50,
+   "y": 10,
+   "w": 12,
+   "h": 24
+  },
+  {
+   "id": "ojfljoo",
+   "type": "pond",
+   "x": 58,
+   "y": 12,
+   "w": 3,
+   "h": 3
+  }
+ ],
+ "props": [
+  {
+   "id": "a5lqsaj",
+   "kind": "torch",
+   "x": 5,
+   "y": 18
+  },
+  {
+   "id": "08xui6d",
+   "kind": "torch",
+   "x": 10,
+   "y": 18
+  },
+  {
+   "id": "39zzzzg",
+   "kind": "torch",
+   "x": 19,
+   "y": 14
+  },
+  {
+   "id": "4zdmen2",
+   "kind": "torch",
+   "x": 28,
+   "y": 14
+  },
+  {
+   "id": "khvdgaj",
+   "kind": "rock",
+   "x": 29,
+   "y": 24
+  },
+  {
+   "id": "8gxbeny",
+   "kind": "torch",
+   "x": 18,
+   "y": 2
+  },
+  {
+   "id": "jqwx4hh",
+   "kind": "torch",
+   "x": 29,
+   "y": 2
+  },
+  {
+   "id": "5344tfj",
+   "kind": "rock",
+   "x": 18,
+   "y": 38
+  },
+  {
+   "id": "gvq4k7b",
+   "kind": "torch",
+   "x": 40,
+   "y": 12
+  },
+  {
+   "id": "n7xj8b7",
+   "kind": "torch",
+   "x": 47,
+   "y": 12
+  },
+  {
+   "id": "tfq7xkw",
+   "kind": "rock",
+   "x": 40,
+   "y": 25
+  },
+  {
+   "id": "o886vom",
+   "kind": "torch",
+   "x": 52,
+   "y": 11
+  },
+  {
+   "id": "pzom75w",
+   "kind": "torch",
+   "x": 59,
+   "y": 20
+  },
+  {
+   "id": "bbr4qmw",
+   "kind": "torch",
+   "x": 52,
+   "y": 31
+  },
+  {
+   "id": "2wxfogo",
+   "kind": "rock",
+   "x": 60,
+   "y": 31
+  }
+ ],
+ "entities": [
+  {
+   "id": "4mvn4a4",
+   "kind": "start",
+   "x": 7,
+   "y": 21
+  },
+  {
+   "id": "wfhym4l",
+   "kind": "enemy",
+   "x": 21,
+   "y": 19,
+   "dex": 355,
+   "level": 64
+  },
+  {
+   "id": "1vfz3zf",
+   "kind": "enemy",
+   "x": 27,
+   "y": 20,
+   "dex": 343,
+   "level": 64
+  },
+  {
+   "id": "kkibj3j",
+   "kind": "enemy",
+   "x": 24,
+   "y": 23,
+   "dex": 177,
+   "level": 65
+  },
+  {
+   "id": "4wj99ib",
+   "kind": "enemy",
+   "x": 20,
+   "y": 4,
+   "dex": 200,
+   "level": 65
+  },
+  {
+   "id": "ag7i1mn",
+   "kind": "enemy",
+   "x": 27,
+   "y": 5,
+   "dex": 353,
+   "level": 65
+  },
+  {
+   "id": "bqns6pu",
+   "kind": "enemy",
+   "x": 20,
+   "y": 34,
+   "dex": 167,
+   "level": 65
+  },
+  {
+   "id": "q80idw3",
+   "kind": "enemy",
+   "x": 24,
+   "y": 37,
+   "dex": 708,
+   "level": 66
+  },
+  {
+   "id": "706i8j7",
+   "kind": "enemy",
+   "x": 28,
+   "y": 33,
+   "dex": 96,
+   "level": 66
+  },
+  {
+   "id": "6b2lajl",
+   "kind": "enemy",
+   "x": 42,
+   "y": 16,
+   "dex": 436,
+   "level": 66
+  },
+  {
+   "id": "j4h9du7",
+   "kind": "enemy",
+   "x": 46,
+   "y": 23,
+   "dex": 63,
+   "level": 67
+  },
+  {
+   "id": "794g9dp",
+   "kind": "enemy",
+   "x": 41,
+   "y": 22,
+   "dex": 48,
+   "level": 67
+  },
+  {
+   "id": "mrcg629",
+   "kind": "enemy",
+   "x": 53,
+   "y": 14,
+   "dex": 356,
+   "level": 68
+  },
+  {
+   "id": "be2u66m",
+   "kind": "enemy",
+   "x": 56,
+   "y": 26,
+   "dex": 709,
+   "level": 69
+  },
+  {
+   "id": "r26846p",
+   "kind": "enemy",
+   "x": 52,
+   "y": 30,
+   "dex": 344,
+   "level": 69
+  },
+  {
+   "id": "7q9m2i0",
+   "kind": "boss",
+   "x": 56,
+   "y": 20,
+   "dex": 442,
+   "level": 72
+  },
+  {
+   "id": "hz2uep1",
+   "kind": "exit",
+   "x": 59,
+   "y": 24
+  }
+ ],
+ "paint": {}
+}

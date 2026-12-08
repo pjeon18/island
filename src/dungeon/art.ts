@@ -106,6 +106,9 @@ const TONES: Record<Theme, Tones> = {
   meadow: { stone: ['#2a2e24', '#555c4c', '#7a8270', '#a2aa94', '#cad0ba'], rock: ['#2a2e24', '#555c4c', '#7a8270', '#a2aa94', '#cad0ba'], accent: 'moss', outdoor: true },
   snowwood: { stone: ['#2c3848', '#566476', '#7c8a9c', '#a6b2c2', '#d4dce6'], rock: ['#2c3848', '#566476', '#7c8a9c', '#a6b2c2', '#e4ecf4'], accent: 'snow', outdoor: true },
   shore: { stone: ['#4a2e1c', '#7a5434', '#a87a4e', '#cca070', '#ecca98'], rock: ['#3e2a1e', '#6e5040', '#94725a', '#b89678', '#dcbe9c'], accent: 'sand', outdoor: true },
+  ruins: { stone: ['#1e2420', '#424c44', '#646e62', '#8a9484', '#b6bea8'], rock: ['#1e2420', '#444e44', '#647062', '#889682', '#b0bca2'], accent: 'moss', outdoor: false },
+  tower: { stone: ['#14181e', '#343c4a', '#525c6c', '#76808e', '#a8b2be'], rock: ['#14181e', '#363e4c', '#56606e', '#7a8492', '#aab4c0'], accent: 'weed', outdoor: false },
+  reef: { stone: ['#2a1426', '#5a2a4c', '#7c3a62', '#a8507a', '#f4a0b4'], rock: ['#1c2a34', '#3a5262', '#56788a', '#7aa0b0', '#a8cad6'], accent: 'weed', outdoor: false },
 }
 for (const t of Object.values(TONES)) {
   ramp(...t.stone)
@@ -604,7 +607,7 @@ export function shopStall(): { back: HTMLCanvasElement; front: HTMLCanvasElement
 }
 
 // ---------- the stairs ----------
-const ABYSS: Record<Theme, string> = { cave: '#0c1220', forest: '#0e1a10', ice: '#0e1630', volcano: '#1a0604', meadow: '#14200e', snowwood: '#141c2a', shore: '#1e120a' }
+const ABYSS: Record<Theme, string> = { cave: '#0c1220', forest: '#0e1a10', ice: '#0e1630', volcano: '#1a0604', meadow: '#14200e', snowwood: '#141c2a', shore: '#1e120a', ruins: '#0e140f', tower: '#0c0e16', reef: '#081a2c' }
 /**
  * The stairs down: a stone frame round a stairwell whose treads step down into the dark. Open
  * stairs (unguarded) glow warm at the bottom; guarded ones stay dark. Outdoors the frame and the
@@ -995,6 +998,9 @@ const CAGES: Record<Theme, CageTones> = {
   meadow: { wood: true, bar: ['#b47e4c', '#7a5232', '#3c2a1c'], base: ['#9a7048', '#6a4a2c', '#2a1e14'], rope: ['#ecdcac', '#a8946a'] },
   snowwood: { wood: true, bar: ['#a88a6e', '#6e5646', '#3a2c24'], base: ['#8a7058', '#5e4a3c', '#2c2018'], rope: ['#ecdcc0', '#9a8a68'], snow: '#f8fbfd' },
   shore: { wood: true, bar: ['#d0a26a', '#8c5f3a', '#42291a'], base: ['#b08458', '#7a5232', '#42291a'], rope: ['#f2e2b2', '#a88c58'] },
+  ruins: { wood: false, bar: ['#c8ccb8', '#7e8676', '#262c26'], base: ['#8a9484', '#646e62', '#1e2420'] },
+  tower: { wood: false, bar: ['#dce2ea', '#808a98', '#1e2430'], base: ['#76808e', '#525c6c', '#14181e'] },
+  reef: { wood: false, bar: ['#f8d0d8', '#c07890', '#3c1c36'], base: ['#a8507a', '#7c3a62', '#2a1426'] },
 }
 export const cageTones = (theme: Theme) => CAGES[theme]
 /** A cage's box in view pixels: the front face from Ft to Fb, the back face and roof D px higher. */

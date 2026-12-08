@@ -424,6 +424,72 @@
     "home"
    ]
   },
+  "46": {
+   "name": "Paras",
+   "types": [
+    "bug",
+    "grass"
+   ],
+   "evolvesTo": [
+    {
+     "dex": 47,
+     "level": 24
+    }
+   ],
+   "stage": 1,
+   "line": 46,
+   "islands": [
+    "ruin"
+   ],
+   "rarity": "common",
+   "needs": "moss"
+  },
+  "47": {
+   "name": "Parasect",
+   "types": [
+    "bug",
+    "grass"
+   ],
+   "evolvesTo": [],
+   "stage": 2,
+   "line": 46,
+   "islands": [
+    "ruin"
+   ]
+  },
+  "48": {
+   "name": "Venonat",
+   "types": [
+    "bug",
+    "poison"
+   ],
+   "evolvesTo": [
+    {
+     "dex": 49,
+     "level": 31
+    }
+   ],
+   "stage": 1,
+   "line": 48,
+   "islands": [
+    "ruin"
+   ],
+   "rarity": "uncommon",
+   "needs": "moss"
+  },
+  "49": {
+   "name": "Venomoth",
+   "types": [
+    "bug",
+    "poison"
+   ],
+   "evolvesTo": [],
+   "stage": 2,
+   "line": 48,
+   "islands": [
+    "ruin"
+   ]
+  },
   "54": {
    "name": "Psyduck",
    "types": [
@@ -516,6 +582,54 @@
    "line": 60,
    "islands": [
     "home"
+   ]
+  },
+  "63": {
+   "name": "Abra",
+   "types": [
+    "psychic"
+   ],
+   "evolvesTo": [
+    {
+     "dex": 64,
+     "level": 16
+    }
+   ],
+   "stage": 1,
+   "line": 63,
+   "islands": [
+    "ruin"
+   ],
+   "rarity": "uncommon",
+   "needs": "shrine"
+  },
+  "64": {
+   "name": "Kadabra",
+   "types": [
+    "psychic"
+   ],
+   "evolvesTo": [
+    {
+     "dex": 65,
+     "trade": true
+    }
+   ],
+   "stage": 2,
+   "line": 63,
+   "islands": [
+    "ruin"
+   ]
+  },
+  "65": {
+   "name": "Alakazam",
+   "types": [
+    "psychic"
+   ],
+   "evolvesTo": [],
+   "stage": 3,
+   "line": 63,
+   "islands": [
+    "ruin"
    ]
   },
   "74": {
@@ -714,6 +828,66 @@
     "home"
    ]
   },
+  "96": {
+   "name": "Drowzee",
+   "types": [
+    "psychic"
+   ],
+   "evolvesTo": [
+    {
+     "dex": 97,
+     "level": 26
+    }
+   ],
+   "stage": 1,
+   "line": 96,
+   "islands": [
+    "ruin"
+   ],
+   "rarity": "uncommon"
+  },
+  "97": {
+   "name": "Hypno",
+   "types": [
+    "psychic"
+   ],
+   "evolvesTo": [],
+   "stage": 2,
+   "line": 96,
+   "islands": [
+    "ruin"
+   ]
+  },
+  "100": {
+   "name": "Voltorb",
+   "types": [
+    "electric"
+   ],
+   "evolvesTo": [
+    {
+     "dex": 101,
+     "level": 30
+    }
+   ],
+   "stage": 1,
+   "line": 100,
+   "islands": [
+    "storm"
+   ],
+   "rarity": "common"
+  },
+  "101": {
+   "name": "Electrode",
+   "types": [
+    "electric"
+   ],
+   "evolvesTo": [],
+   "stage": 2,
+   "line": 100,
+   "islands": [
+    "storm"
+   ]
+  },
   "104": {
    "name": "Cubone",
    "types": [
@@ -745,6 +919,38 @@
     "ember"
    ]
   },
+  "120": {
+   "name": "Staryu",
+   "types": [
+    "water"
+   ],
+   "evolvesTo": [
+    {
+     "dex": 121,
+     "item": "water-stone"
+    }
+   ],
+   "stage": 1,
+   "line": 120,
+   "islands": [
+    "reef"
+   ],
+   "rarity": "common",
+   "time": "night"
+  },
+  "121": {
+   "name": "Starmie",
+   "types": [
+    "water",
+    "psychic"
+   ],
+   "evolvesTo": [],
+   "stage": 2,
+   "line": 120,
+   "islands": [
+    "reef"
+   ]
+  },
   "124": {
    "name": "Jynx",
    "types": [
@@ -756,6 +962,18 @@
    "line": 238,
    "islands": [
     "frost"
+   ]
+  },
+  "125": {
+   "name": "Electabuzz",
+   "types": [
+    "electric"
+   ],
+   "evolvesTo": [],
+   "stage": 2,
+   "line": 239,
+   "islands": [
+    "storm"
    ]
   },
   "126": {
@@ -1090,6 +1308,39 @@
     "home"
    ]
   },
+  "167": {
+   "name": "Spinarak",
+   "types": [
+    "bug",
+    "poison"
+   ],
+   "evolvesTo": [
+    {
+     "dex": 168,
+     "level": 22
+    }
+   ],
+   "stage": 1,
+   "line": 167,
+   "islands": [
+    "ruin"
+   ],
+   "rarity": "common",
+   "time": "night"
+  },
+  "168": {
+   "name": "Ariados",
+   "types": [
+    "bug",
+    "poison"
+   ],
+   "evolvesTo": [],
+   "stage": 2,
+   "line": 167,
+   "islands": [
+    "ruin"
+   ]
+  },
   "169": {
    "name": "Crobat",
    "types": [
@@ -1101,6 +1352,39 @@
    "line": 41,
    "islands": [
     "home"
+   ]
+  },
+  "170": {
+   "name": "Chinchou",
+   "types": [
+    "water",
+    "electric"
+   ],
+   "evolvesTo": [
+    {
+     "dex": 171,
+     "level": 27
+    }
+   ],
+   "stage": 1,
+   "line": 170,
+   "islands": [
+    "reef"
+   ],
+   "rarity": "common",
+   "time": "night"
+  },
+  "171": {
+   "name": "Lanturn",
+   "types": [
+    "water",
+    "electric"
+   ],
+   "evolvesTo": [],
+   "stage": 2,
+   "line": 170,
+   "islands": [
+    "reef"
    ]
   },
   "172": {
@@ -1164,6 +1448,39 @@
    "stage": 2,
    "line": 175,
    "islands": []
+  },
+  "177": {
+   "name": "Natu",
+   "types": [
+    "psychic",
+    "flying"
+   ],
+   "evolvesTo": [
+    {
+     "dex": 178,
+     "level": 25
+    }
+   ],
+   "stage": 1,
+   "line": 177,
+   "islands": [
+    "ruin"
+   ],
+   "rarity": "common",
+   "time": "morning"
+  },
+  "178": {
+   "name": "Xatu",
+   "types": [
+    "psychic",
+    "flying"
+   ],
+   "evolvesTo": [],
+   "stage": 2,
+   "line": 177,
+   "islands": [
+    "ruin"
+   ]
   },
   "179": {
    "name": "Mareep",
@@ -1360,6 +1677,66 @@
     "frost"
    ]
   },
+  "198": {
+   "name": "Murkrow",
+   "types": [
+    "dark",
+    "flying"
+   ],
+   "evolvesTo": [],
+   "stage": 1,
+   "line": 198,
+   "islands": [
+    "storm"
+   ],
+   "rarity": "uncommon",
+   "time": "night"
+  },
+  "200": {
+   "name": "Misdreavus",
+   "types": [
+    "ghost"
+   ],
+   "evolvesTo": [],
+   "stage": 1,
+   "line": 200,
+   "islands": [
+    "ruin"
+   ],
+   "rarity": "uncommon",
+   "needs": "shrine",
+   "time": "night"
+  },
+  "209": {
+   "name": "Snubbull",
+   "types": [
+    "fairy"
+   ],
+   "evolvesTo": [
+    {
+     "dex": 210,
+     "level": 23
+    }
+   ],
+   "stage": 1,
+   "line": 209,
+   "islands": [
+    "reef"
+   ],
+   "rarity": "uncommon"
+  },
+  "210": {
+   "name": "Granbull",
+   "types": [
+    "fairy"
+   ],
+   "evolvesTo": [],
+   "stage": 2,
+   "line": 209,
+   "islands": [
+    "reef"
+   ]
+  },
   "215": {
    "name": "Sneasel",
    "types": [
@@ -1497,6 +1874,21 @@
    "rarity": "common",
    "time": "morning"
   },
+  "227": {
+   "name": "Skarmory",
+   "types": [
+    "steel",
+    "flying"
+   ],
+   "evolvesTo": [],
+   "stage": 1,
+   "line": 227,
+   "islands": [
+    "storm"
+   ],
+   "rarity": "uncommon",
+   "needs": "rocks"
+  },
   "228": {
    "name": "Houndour",
    "types": [
@@ -1529,6 +1921,20 @@
    "islands": [
     "ember"
    ]
+  },
+  "230": {
+   "name": "Kingdra",
+   "types": [
+    "water",
+    "dragon"
+   ],
+   "evolvesTo": [],
+   "stage": 1,
+   "line": 230,
+   "islands": [
+    "reef"
+   ],
+   "guardian": "reef"
   },
   "231": {
    "name": "Phanpy",
@@ -1579,6 +1985,24 @@
     "frost"
    ],
    "rarity": "uncommon"
+  },
+  "239": {
+   "name": "Elekid",
+   "types": [
+    "electric"
+   ],
+   "evolvesTo": [
+    {
+     "dex": 125,
+     "level": 30
+    }
+   ],
+   "stage": 1,
+   "line": 239,
+   "islands": [
+    "storm"
+   ],
+   "rarity": "rare"
   },
   "240": {
    "name": "Magby",
@@ -1895,6 +2319,39 @@
     "home"
    ]
   },
+  "278": {
+   "name": "Wingull",
+   "types": [
+    "water",
+    "flying"
+   ],
+   "evolvesTo": [
+    {
+     "dex": 279,
+     "level": 25
+    }
+   ],
+   "stage": 1,
+   "line": 278,
+   "islands": [
+    "storm"
+   ],
+   "rarity": "common",
+   "time": "morning"
+  },
+  "279": {
+   "name": "Pelipper",
+   "types": [
+    "water",
+    "flying"
+   ],
+   "evolvesTo": [],
+   "stage": 2,
+   "line": 278,
+   "islands": [
+    "storm"
+   ]
+  },
   "280": {
    "name": "Ralts",
    "types": [
@@ -1967,6 +2424,20 @@
    "islands": [],
    "rarity": "baby"
   },
+  "302": {
+   "name": "Sableye",
+   "types": [
+    "dark",
+    "ghost"
+   ],
+   "evolvesTo": [],
+   "stage": 1,
+   "line": 302,
+   "islands": [
+    "ruin"
+   ],
+   "rarity": "rare"
+  },
   "304": {
    "name": "Aron",
    "types": [
@@ -2010,6 +2481,62 @@
    "stage": 3,
    "line": 304,
    "islands": []
+  },
+  "309": {
+   "name": "Electrike",
+   "types": [
+    "electric"
+   ],
+   "evolvesTo": [
+    {
+     "dex": 310,
+     "level": 26
+    }
+   ],
+   "stage": 1,
+   "line": 309,
+   "islands": [
+    "storm"
+   ],
+   "rarity": "common"
+  },
+  "310": {
+   "name": "Manectric",
+   "types": [
+    "electric"
+   ],
+   "evolvesTo": [],
+   "stage": 2,
+   "line": 309,
+   "islands": [
+    "storm"
+   ]
+  },
+  "311": {
+   "name": "Plusle",
+   "types": [
+    "electric"
+   ],
+   "evolvesTo": [],
+   "stage": 1,
+   "line": 311,
+   "islands": [
+    "storm"
+   ],
+   "rarity": "uncommon"
+  },
+  "312": {
+   "name": "Minun",
+   "types": [
+    "electric"
+   ],
+   "evolvesTo": [],
+   "stage": 1,
+   "line": 312,
+   "islands": [
+    "storm"
+   ],
+   "rarity": "uncommon"
   },
   "313": {
    "name": "Volbeat",
@@ -2087,6 +2614,102 @@
    "rarity": "uncommon",
    "needs": "spring"
   },
+  "333": {
+   "name": "Swablu",
+   "types": [
+    "normal",
+    "flying"
+   ],
+   "evolvesTo": [
+    {
+     "dex": 334,
+     "level": 35
+    }
+   ],
+   "stage": 1,
+   "line": 333,
+   "islands": [
+    "storm"
+   ],
+   "rarity": "common",
+   "time": "morning"
+  },
+  "334": {
+   "name": "Altaria",
+   "types": [
+    "dragon",
+    "flying"
+   ],
+   "evolvesTo": [],
+   "stage": 2,
+   "line": 333,
+   "islands": [
+    "storm"
+   ]
+  },
+  "341": {
+   "name": "Corphish",
+   "types": [
+    "water"
+   ],
+   "evolvesTo": [
+    {
+     "dex": 342,
+     "level": 30
+    }
+   ],
+   "stage": 1,
+   "line": 341,
+   "islands": [
+    "reef"
+   ],
+   "rarity": "common"
+  },
+  "342": {
+   "name": "Crawdaunt",
+   "types": [
+    "water",
+    "dark"
+   ],
+   "evolvesTo": [],
+   "stage": 2,
+   "line": 341,
+   "islands": [
+    "reef"
+   ]
+  },
+  "343": {
+   "name": "Baltoy",
+   "types": [
+    "ground",
+    "psychic"
+   ],
+   "evolvesTo": [
+    {
+     "dex": 344,
+     "level": 36
+    }
+   ],
+   "stage": 1,
+   "line": 343,
+   "islands": [
+    "ruin"
+   ],
+   "rarity": "common"
+  },
+  "344": {
+   "name": "Claydol",
+   "types": [
+    "ground",
+    "psychic"
+   ],
+   "evolvesTo": [],
+   "stage": 2,
+   "line": 343,
+   "islands": [
+    "ruin"
+   ]
+  },
   "351": {
    "name": "Castform",
    "types": [
@@ -2108,6 +2731,68 @@
    "line": 352,
    "islands": [],
    "rarity": "rare"
+  },
+  "353": {
+   "name": "Shuppet",
+   "types": [
+    "ghost"
+   ],
+   "evolvesTo": [
+    {
+     "dex": 354,
+     "level": 37
+    }
+   ],
+   "stage": 1,
+   "line": 353,
+   "islands": [
+    "ruin"
+   ],
+   "rarity": "uncommon",
+   "time": "night"
+  },
+  "354": {
+   "name": "Banette",
+   "types": [
+    "ghost"
+   ],
+   "evolvesTo": [],
+   "stage": 2,
+   "line": 353,
+   "islands": [
+    "ruin"
+   ]
+  },
+  "355": {
+   "name": "Duskull",
+   "types": [
+    "ghost"
+   ],
+   "evolvesTo": [
+    {
+     "dex": 356,
+     "level": 37
+    }
+   ],
+   "stage": 1,
+   "line": 355,
+   "islands": [
+    "ruin"
+   ],
+   "rarity": "common",
+   "time": "night"
+  },
+  "356": {
+   "name": "Dusclops",
+   "types": [
+    "ghost"
+   ],
+   "evolvesTo": [],
+   "stage": 2,
+   "line": 355,
+   "islands": [
+    "ruin"
+   ]
   },
   "361": {
    "name": "Snorunt",
@@ -2192,6 +2877,131 @@
    "line": 363,
    "islands": [
     "frost"
+   ]
+  },
+  "366": {
+   "name": "Clamperl",
+   "types": [
+    "water"
+   ],
+   "evolvesTo": [],
+   "stage": 1,
+   "line": 366,
+   "islands": [
+    "reef"
+   ],
+   "rarity": "uncommon"
+  },
+  "370": {
+   "name": "Luvdisc",
+   "types": [
+    "water"
+   ],
+   "evolvesTo": [],
+   "stage": 1,
+   "line": 370,
+   "islands": [
+    "reef"
+   ],
+   "rarity": "common",
+   "time": "morning"
+  },
+  "371": {
+   "name": "Bagon",
+   "types": [
+    "dragon"
+   ],
+   "evolvesTo": [
+    {
+     "dex": 372,
+     "level": 30
+    }
+   ],
+   "stage": 1,
+   "line": 371,
+   "islands": [
+    "reef"
+   ],
+   "rarity": "rare"
+  },
+  "372": {
+   "name": "Shelgon",
+   "types": [
+    "dragon"
+   ],
+   "evolvesTo": [
+    {
+     "dex": 373,
+     "level": 50
+    }
+   ],
+   "stage": 2,
+   "line": 371,
+   "islands": [
+    "reef"
+   ]
+  },
+  "373": {
+   "name": "Salamence",
+   "types": [
+    "dragon",
+    "flying"
+   ],
+   "evolvesTo": [],
+   "stage": 3,
+   "line": 371,
+   "islands": [
+    "reef"
+   ]
+  },
+  "374": {
+   "name": "Beldum",
+   "types": [
+    "steel",
+    "psychic"
+   ],
+   "evolvesTo": [
+    {
+     "dex": 375,
+     "level": 20
+    }
+   ],
+   "stage": 1,
+   "line": 374,
+   "islands": [
+    "storm"
+   ],
+   "rarity": "rare"
+  },
+  "375": {
+   "name": "Metang",
+   "types": [
+    "steel",
+    "psychic"
+   ],
+   "evolvesTo": [
+    {
+     "dex": 376,
+     "level": 45
+    }
+   ],
+   "stage": 2,
+   "line": 374,
+   "islands": [
+    "storm"
+   ]
+  },
+  "376": {
+   "name": "Metagross",
+   "types": [
+    "steel",
+    "psychic"
+   ],
+   "evolvesTo": [],
+   "stage": 3,
+   "line": 374,
+   "islands": [
+    "storm"
    ]
   },
   "385": {
@@ -2437,6 +3247,65 @@
     "home"
    ]
   },
+  "417": {
+   "name": "Pachirisu",
+   "types": [
+    "electric"
+   ],
+   "evolvesTo": [],
+   "stage": 1,
+   "line": 417,
+   "islands": [
+    "storm"
+   ],
+   "rarity": "common"
+  },
+  "436": {
+   "name": "Bronzor",
+   "types": [
+    "steel",
+    "psychic"
+   ],
+   "evolvesTo": [
+    {
+     "dex": 437,
+     "level": 33
+    }
+   ],
+   "stage": 1,
+   "line": 436,
+   "islands": [
+    "ruin"
+   ],
+   "rarity": "common"
+  },
+  "437": {
+   "name": "Bronzong",
+   "types": [
+    "steel",
+    "psychic"
+   ],
+   "evolvesTo": [],
+   "stage": 2,
+   "line": 436,
+   "islands": [
+    "ruin"
+   ]
+  },
+  "442": {
+   "name": "Spiritomb",
+   "types": [
+    "ghost",
+    "dark"
+   ],
+   "evolvesTo": [],
+   "stage": 1,
+   "line": 442,
+   "islands": [
+    "ruin"
+   ],
+   "guardian": "ruin"
+  },
   "443": {
    "name": "Gible",
    "types": [
@@ -2511,6 +3380,50 @@
     "ember"
    ]
   },
+  "456": {
+   "name": "Finneon",
+   "types": [
+    "water"
+   ],
+   "evolvesTo": [
+    {
+     "dex": 457,
+     "level": 31
+    }
+   ],
+   "stage": 1,
+   "line": 456,
+   "islands": [
+    "reef"
+   ],
+   "rarity": "common"
+  },
+  "457": {
+   "name": "Lumineon",
+   "types": [
+    "water"
+   ],
+   "evolvesTo": [],
+   "stage": 2,
+   "line": 456,
+   "islands": [
+    "reef"
+   ]
+  },
+  "458": {
+   "name": "Mantyke",
+   "types": [
+    "water",
+    "flying"
+   ],
+   "evolvesTo": [],
+   "stage": 1,
+   "line": 458,
+   "islands": [
+    "reef"
+   ],
+   "rarity": "uncommon"
+  },
   "459": {
    "name": "Snover",
    "types": [
@@ -2555,6 +3468,20 @@
    "islands": [
     "frost"
    ]
+  },
+  "462": {
+   "name": "Magnezone",
+   "types": [
+    "electric",
+    "steel"
+   ],
+   "evolvesTo": [],
+   "stage": 1,
+   "line": 462,
+   "islands": [
+    "storm"
+   ],
+   "guardian": "storm"
   },
   "470": {
    "name": "Leafeon",
@@ -2607,6 +3534,21 @@
    "islands": [
     "frost"
    ]
+  },
+  "479": {
+   "name": "Rotom",
+   "types": [
+    "electric",
+    "ghost"
+   ],
+   "evolvesTo": [],
+   "stage": 1,
+   "line": 479,
+   "islands": [
+    "storm"
+   ],
+   "rarity": "rare",
+   "needs": "tower"
   },
   "492": {
    "name": "Shaymin",
@@ -3158,6 +4100,39 @@
    ],
    "rarity": "rare"
   },
+  "595": {
+   "name": "Joltik",
+   "types": [
+    "bug",
+    "electric"
+   ],
+   "evolvesTo": [
+    {
+     "dex": 596,
+     "level": 36
+    }
+   ],
+   "stage": 1,
+   "line": 595,
+   "islands": [
+    "storm"
+   ],
+   "rarity": "uncommon",
+   "needs": "tower"
+  },
+  "596": {
+   "name": "Galvantula",
+   "types": [
+    "bug",
+    "electric"
+   ],
+   "evolvesTo": [],
+   "stage": 2,
+   "line": 595,
+   "islands": [
+    "storm"
+   ]
+  },
   "607": {
    "name": "Litwick",
    "types": [
@@ -3510,6 +4485,72 @@
    ],
    "rarity": "uncommon"
   },
+  "688": {
+   "name": "Binacle",
+   "types": [
+    "rock",
+    "water"
+   ],
+   "evolvesTo": [
+    {
+     "dex": 689,
+     "level": 39
+    }
+   ],
+   "stage": 1,
+   "line": 688,
+   "islands": [
+    "reef"
+   ],
+   "rarity": "uncommon",
+   "needs": "rocks"
+  },
+  "689": {
+   "name": "Barbaracle",
+   "types": [
+    "rock",
+    "water"
+   ],
+   "evolvesTo": [],
+   "stage": 2,
+   "line": 688,
+   "islands": [
+    "reef"
+   ]
+  },
+  "690": {
+   "name": "Skrelp",
+   "types": [
+    "poison",
+    "water"
+   ],
+   "evolvesTo": [
+    {
+     "dex": 691,
+     "level": 48
+    }
+   ],
+   "stage": 1,
+   "line": 690,
+   "islands": [
+    "reef"
+   ],
+   "rarity": "uncommon",
+   "needs": "coral"
+  },
+  "691": {
+   "name": "Dragalge",
+   "types": [
+    "poison",
+    "dragon"
+   ],
+   "evolvesTo": [],
+   "stage": 2,
+   "line": 690,
+   "islands": [
+    "reef"
+   ]
+  },
   "694": {
    "name": "Helioptile",
    "types": [
@@ -3570,6 +4611,39 @@
     "home"
    ],
    "rarity": "rare"
+  },
+  "708": {
+   "name": "Phantump",
+   "types": [
+    "ghost",
+    "grass"
+   ],
+   "evolvesTo": [
+    {
+     "dex": 709,
+     "trade": true
+    }
+   ],
+   "stage": 1,
+   "line": 708,
+   "islands": [
+    "ruin"
+   ],
+   "rarity": "uncommon",
+   "needs": "moss"
+  },
+  "709": {
+   "name": "Trevenant",
+   "types": [
+    "ghost",
+    "grass"
+   ],
+   "evolvesTo": [],
+   "stage": 2,
+   "line": 708,
+   "islands": [
+    "ruin"
+   ]
   },
   "712": {
    "name": "Bergmite",
@@ -4137,6 +5211,21 @@
    ],
    "rarity": "rare",
    "time": "night"
+  },
+  "779": {
+   "name": "Bruxish",
+   "types": [
+    "water",
+    "psychic"
+   ],
+   "evolvesTo": [],
+   "stage": 1,
+   "line": 779,
+   "islands": [
+    "reef"
+   ],
+   "rarity": "uncommon",
+   "needs": "coral"
   },
   "810": {
    "name": "Grookey",

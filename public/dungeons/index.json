@@ -22,5 +22,17 @@
  {
   "id": "palm-shore",
   "name": "Palm Shore"
+ },
+ {
+  "id": "sunken-ruins",
+  "name": "Sunken Ruins"
+ },
+ {
+  "id": "weather-tower",
+  "name": "Weather Tower"
+ },
+ {
+  "id": "coral-trench",
+  "name": "Coral Trench"
  }
 ]

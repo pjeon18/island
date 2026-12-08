@@ -6,8 +6,8 @@ import { Creature } from './creature'
 import * as cloud from './cloud'
 import { CATALOG, EXTRA_ART, EXTRA_DEFS, SLOTS, decorDef } from './decor'
 import { FRIEND_DECOR, friendDecorArt } from './friend-decor'
-import { BALLS, Ball, CASTFORM, CASTFORM_HOURS, DESTINATIONS, FOODS, FRIEND_SLOTS, Find, GUIDE_DEX, LAMPS, MEW_ODDS, REACH, WISHES, WISH_ODDS, isMeteorWeek, isNightHour, seasonOf, Game, GameEvent, RESTORE, dayKey, HABITATS, Haul, ISLANDS, JOBS, DUNGEON_NUDGE, MAX_SESSION, Mon, RARE_LONG, Role, Roster, STONES, Weather, Wild, aStone, loadSave, stoneName, landmarkName } from './game'
-import { CRATER_SPOT, DRAWN_LANDMARKS, LANDMARK_SPOTS, craterArt, drawnLandmark, landmarkArt, spotOf } from './landmarks'
+import { BALLS, Ball, CASTFORM, CASTFORM_HOURS, DESTINATIONS, FOODS, FRIEND_SLOTS, Find, GUIDE_DEX, LAMPS, MEW_ODDS, REACH, WISHES, WISH_ODDS, isMeteorWeek, isNightHour, seasonOf, Game, GameEvent, RESTORE, dayKey, HABITATS, Haul, ISLANDS, JOBS, DUNGEON_NUDGE, MAX_SESSION, Mon, RARE_LONG, Role, Roster, STONES, Weather, Wild, aStone, loadSave, stoneName, landmarkName, type AskKind, ASK_QUIET } from './game'
+import { CRATER_SPOT, PLINTH_SPOT, plinthArt, DRAWN_LANDMARKS, LANDMARK_SPOTS, craterArt, drawnLandmark, landmarkArt, spotOf } from './landmarks'
 import { CatchAnim } from './catch'
 import { Intro } from './intro'
 import { Tour, blackScreen, liftBlack, runPrologue } from './tutorial'
@@ -362,6 +362,7 @@ function syncLandmarks(hideHut = false) {
   const here = islandName()
   if (friendMode || here === 'sky') return scene.setLandmarks([])
   if (here === 'ember') return scene.setLandmarks([{ ...CRATER_SPOT, art: craterArt() }])
+  if (here === 'ruin') return scene.setLandmarks([{ ...PLINTH_SPOT, art: plinthArt() }])
   if (here !== 'home') return scene.setLandmarks([])
   const next = game.nextLandmark
   const ready = !!next && game.restoreProgress(next.id).ready
@@ -781,7 +782,15 @@ function openCatch(c: Creature) {
       hud.say({ dex: GUIDE_DEX, emotion: 'Happy', text: 'Out of Poké Balls? Here are three. Finished sessions wash more up.', wait: true })
       return
     }
-    return hud.say({ dex: GUIDE_DEX, text: 'You have no Poké Balls. Buy them in the Island shop, or finish a session.', wait: true })
+    return hud.ask({
+      dex: GUIDE_DEX,
+      text: `You have no Poké Balls. Buy them in the Island shop, or finish a session. Or you can say goodbye to ${game.name(w.dex)}.`,
+      actions: w.guide ? undefined : [
+        { label: 'Say goodbye', run: () => byeWild(w.id) },
+        { label: 'Not now', run: () => {} },
+      ],
+      auto: w.guide ? 5000 : undefined,
+    }, 'island')
   }
   if (!game.save.balls[catchBall]) catchBall = have[0].id
   hud.closeSheet()
@@ -805,6 +814,7 @@ function showCatchUI(w: Wild) {
     },
     onThrow: throwNow,
     onRun: cancelCatch,
+    onBye: w.guide ? undefined : () => byeWild(w.id),
   })
 }
 function throwNow() {
@@ -830,6 +840,18 @@ function throwNow() {
   lastFled = !!res.fled
   hud.hideCatch()
   catching.throw({ caught: res.caught, shakes: res.shakes })
+}
+/** Say goodbye to a wild one waiting on the island (2026-12-07): it walks off, nothing caught. */
+function byeWild(id: string) {
+  const c = catching?.c.wildId === id ? catching.c : wildCreature(id)
+  cancelCatch()
+  const w = game.byeWild(id)
+  if (!w) return
+  if (c) {
+    c.wildId = undefined
+    wildLeaves(c)
+  }
+  hud.say({ dex: w.dex, text: `${game.name(w.dex)} heads off. Goodbye!`, auto: 3000 })
 }
 function cancelCatch() {
   if (!catching) return
@@ -918,6 +940,9 @@ canvas.addEventListener('click', (e) => {
   const c = scene.creatures.find((c) => c.wildId && !c.hidden && c.state !== 'leave' && Math.abs(c.x - x) < 11 && y > c.y - 26 && y < c.y + 3)
   if (c?.wildId === 'myth') return openMythCatch(c)
   if (!c) {
+    // the nest opens the eggs (Paul, 2026-12-07: "should be clickable to see the eggs"); it is small,
+    // so it comes before the Day Care pair and anyone else of yours standing over it
+    if (!friendMode && scene.nestAt(x, y)) return hud.openTo('mons', 'eggs')
     // one of yours: it hops, a heart floats up, it cries, and its summary opens
     const mine = scene.creatures
       .filter((m) => m.monId && !m.hidden && m.state !== 'leave' && Math.abs(m.x - x) < 11 && y > m.y - 26 && y < m.y + 3)
@@ -990,6 +1015,7 @@ canvas.addEventListener('mousemove', (e) => {
     !!landmarkAt(x, y) ||
     !!decorAt(scene, x, y) ||
     (!friendMode && scene.mailAt(x, y)) ||
+    (!friendMode && scene.nestAt(x, y)) ||
     onBoat(x, y) ||
     (!friendMode && !!scene.seaAt(x, y)) ||
     onGate(x, y)
@@ -1606,7 +1632,7 @@ function currentScene(): cloud.Scene5 {
   const slots = Object.fromEntries(Object.entries(game.save.decor.slots).filter(([, v]) => v)) as Record<string, string>
   // where each decoration stands (arrange mode); servers before stage 9 drop it, and friends then see the default spots
   // and where each habitat was moved to (`hab:<id>`, 2026-12-07)
-  const pos = Object.fromEntries(Object.entries(game.save.decor.pos ?? {}).filter(([k]) => slots[k] || (k.startsWith('hab:') && game.save.habitats.includes(k.slice(4) as never))))
+  const pos = Object.fromEntries(Object.entries(game.save.decor.pos ?? {}).filter(([k]) => slots[k] || (k.startsWith('hab:') && game.save.habitats.includes(k.slice(4) as never)) || k === 'nest'))
   return { island: game.save.island, habitats: game.save.habitats, decor: slots, pos }
 }
 /** Friends studying now: their Pokémon visit, and you study together (double shells, better odds). */
@@ -1846,7 +1872,7 @@ async function sendGift(friendId: string, friendName: string, kind: cloud.GiftKi
 /** The read-only view of a friend's island. */
 async function bootVisit(v: cloud.FriendScene & { id: string }) {
   scene.hour = clockHour()
-  scene.setHabitats(v.scene.habitats.filter((h) => ['grass', 'rocks', 'pond', 'cave', 'spring'].includes(h)) as never, v.scene.pos ?? {})
+  scene.setHabitats(v.scene.habitats.filter((h) => ['grass', 'rocks', 'pond', 'cave', 'spring', 'shrine', 'moss', 'tower', 'coral'].includes(h)) as never, v.scene.pos ?? {})
   scene.setDecor(v.scene.decor, v.scene.pos)
   for (const p of v.party) {
     try {
@@ -2021,6 +2047,18 @@ function petMon(c: Creature) {
   scene.petAt(c)
   if (awake) cry(m.dex)
   hud.showSummary(m.id)
+  game.patted(m.id)
+}
+/** Who is asking for something, for the bubbles over their heads (none on the Friend Island). */
+function askMarks() {
+  return new Map(friendMode ? [] : game.asks.map((a) => [a.mon, a.kind]))
+}
+/** A quiet island gets a request now and then, checked at load and every ten minutes. */
+function quietAsk() {
+  after(600, quietAsk)
+  if (friendMode || game.inSession || catching) return
+  if (game.now() - (game.save.askAt ?? 0) > ASK_QUIET) game.rollAsk()
+  scene.askFor = askMarks()
 }
 
 /** Party life: now and then two Pokémon play together or nap side by side. */
@@ -2442,7 +2480,30 @@ function onGame(e: GameEvent) {
       hud.toast('Welcome back.')
       syncSleep()
       break
+    case 'askNew': {
+      scene.askFor = askMarks()
+      const c = scene.byMon(e.mon.id)
+      if (c && !c.asleep) c.walkTo(c.x, c.y, 'hop')
+      hud.toast(`${game.name(e.mon)} has something to ask. Tap it to see.`)
+      hud.refreshSheet()
+      break
+    }
+    case 'askDone': {
+      scene.askFor = askMarks()
+      const c = scene.byMon(e.mon.id)
+      if (c) {
+        scene.petAt(c)
+        if (!c.asleep) cry(e.mon.dex)
+      }
+      const what = e.ask.kind === 'meet' ? `met your ${game.name(e.ask.dex ?? 0)}` : e.ask.kind === 'focus' ? 'focused with you' : e.ask.kind === 'pat' ? 'got its pat' : `got ${game.askThing(e.ask)}`
+      hud.toast(`${game.name(e.mon)} is delighted. ${e.shells} shells, and ${e.exp} EXP for it.`)
+      game.note('other', `${game.name(e.mon)} ${what}. ${e.shells} shells and ${e.exp} EXP.`, { dex: e.mon.dex })
+      hud.refreshSheet()
+      break
+    }
     case 'partyChanged':
+      game.checkMeets()
+      scene.askFor = askMarks()
       syncParty()
       syncWild()
       syncFinds()
@@ -2685,6 +2746,7 @@ const CHEATS: { title: string; items: [string, string][] }[] = [
   { title: 'Eggs', items: [['egg', 'An egg'], ['daycare-egg', 'Day Care egg now'], ['hatch-now', 'Hatch eggs now'], ['jobs-now', 'Jobs pay out now'], ['expedition-back', 'Expedition returns']] },
   { title: 'Friends', items: [['fakefriend', 'A friend studies too'], ['fakewave', 'A friend waves'], ['fakegift', 'Gifts arrive'], ['holiday', 'The holiday tree']] },
   { title: 'Castform', items: [['castform', 'Castform joins'], ['castform-again', 'Ask again today']] },
+  { title: 'Requests', items: [['ask', 'A request'], ['ask-pat', 'Wants a pat'], ['ask-berry', 'Wants a berry'], ['ask-star', 'Wants a Star Piece'], ['ask-meet', 'Wants to meet'], ['ask-focus', 'Wants to focus'], ['ask-food', 'Wants a food']] },
   { title: 'Sky', items: [['fi-unlock', 'Open the Friend Island'], ['fi-fly', 'Fly up or home'], ['fi-myth', 'A mythical appears'], ['fi-mew', 'Mew appears'], ['fi-wishes', 'Grant every wish'], ['fi-shells', '+600 shells']] },
   { title: 'Items', items: [['shells', '+300 shells'], ['stars', '+5 Star Pieces'], ['balls', '+5 of each ball'], ['berries', '+3 berries'], ['foods', '+3 of each food']] },
   { title: 'Progress', items: [['hours', '+5 focused hours'], ['dexfill', 'Catch 70% of this dex'], ['unlock', 'Unlock Frost Isle'], ['guardian-reset', 'Un-beat this guardian'], ['dungeon', 'Enter the dungeon'], ['sail-frost', 'Sail to Frost Isle'], ['sail-home', 'Sail home']] },
@@ -2729,7 +2791,8 @@ function buildEndgame() {
   // 42 focused hours, with a six-day streak up to today
   s.days['2000-01-01'] = 36 * 60
   for (let i = 0; i < 6; i++) s.days[dayKey(Date.now() - i * 864e5)] = 60
-  s.habitats = ['pond', 'rocks', 'grass', 'cave']
+  // only Home's own habitats: the rocks and cave belong to Frost Isle (2026-12-07)
+  s.habitats = ['pond', 'grass']
   s.decor.owned = CATALOG.filter((c) => !c.gift).map((c) => c.id)
   const pick = ['flowers', 'bench', 'campfire', 'umbrella', 'lantern', 'windmill', 'sign', 'mushrooms']
   SLOTS.forEach((sl, i) => (s.decor.slots[sl.id] = pick[i] ?? null))
@@ -2759,6 +2822,10 @@ function cheat(d: string) {
   }
   if (d === 'restore') return restoreSave()
   if (!game.hasStarter && d !== 'reset') return hud.toast('Pick a starter first.')
+  if (d === 'ask' || d.startsWith('ask-')) {
+    if (!game.rollAsk(true, d === 'ask' ? undefined : (d.slice(4) as AskKind))) hud.toast('Nobody is free to ask. Two are asking already, or the party is busy.')
+    return
+  }
   if (d === 'sea') {
     // a water Pokémon under bubbles and something floating, as if a session had just finished
     const sv = game.save
@@ -3102,6 +3169,7 @@ async function boot() {
       joinFriendIsland: (code) => flyToFriendIsland(code),
       arrange: () => arrange.open(),
       moveHabitat: (id) => arrange.open(undefined, `hab:${id}`),
+      moveNest: () => arrange.open(undefined, 'nest'),
       islandArrow,
       storeDecor: (id) => {
         const from = decorSlotOf(id)
@@ -3140,6 +3208,17 @@ async function boot() {
           scene.petAt(c)
           if (!c.asleep) cry(game.mon(id)!.dex)
         }
+        game.patted(id)
+      },
+      release: (id) => {
+        const c = scene.byMon(id)
+        const res = game.release(id)
+        if (!res) return hud.toast(game.inSession ? 'Release it at your break.' : 'It wants to stay with you.')
+        if (c && !c.asleep) cry(res.mon.dex)
+        hud.say({ dex: res.mon.dex, emotion: 'Happy', text: `${game.name(res.mon)} waves goodbye. It left ${res.shells} shells as thanks.`, auto: 4500 })
+      },
+      answerAsk: (id) => {
+        if (!game.answerAsk(id)) hud.toast(game.inSession ? 'Answer it at your break.' : "You don't have it yet.")
       },
       toggleSound: () => {
         game.save.settings.sound = game.save.settings.sound === false
@@ -3261,6 +3340,10 @@ async function boot() {
   )
   if (popoutMode && !floatMode) hud.setSmall(true) // the plain pop-out page is itself the small window
   game.on(onGame)
+  if (!friendMode) {
+    scene.askFor = askMarks()
+    after(8, quietAsk)
+  }
   new ResizeObserver(() => hud.fit(canvas)).observe(canvas)
   {
     fitInto(window)

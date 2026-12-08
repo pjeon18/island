@@ -73,7 +73,7 @@ export interface Special {
 }
 /** One per generated floor, named on arrival. */
 export type Modifier = 'fog' | 'flooded' | 'restless' | 'echo' | 'rich'
-export type Theme = 'cave' | 'forest' | 'ice' | 'volcano' | 'meadow' | 'snowwood' | 'shore' // volcano: dark rock, and its ponds are lava
+export type Theme = 'cave' | 'forest' | 'ice' | 'volcano' | 'meadow' | 'snowwood' | 'shore' | 'ruins' | 'tower' | 'reef' // volcano: dark rock, and its ponds are lava
 /**
  * Outdoor themes for the surface explorations (2026-11-18, Paul: "dungeons/exploration areas on
  * the surface ... naturally pretty areas"): daylight, Flurmimon's grass and trees, the woods for
@@ -190,7 +190,7 @@ interface Look {
   patch: [number, number] // floor noise below the first is shade, above the second is light
   details: string[] // which floor details it scatters (see DETAILS)
 }
-type Indoor = 'cave' | 'ice' | 'volcano' | 'forest'
+type Indoor = 'cave' | 'ice' | 'volcano' | 'forest' | 'ruins' | 'tower' | 'reef'
 const LOOKS: Record<Indoor, Look> = {
   cave: {
     floor: ['#a8825a', '#c8a274', '#d6b07e', '#e2c08e', '#f2d8a8'],
@@ -233,6 +233,40 @@ const LOOKS: Record<Indoor, Look> = {
     patch: [0.3, 0.68],
     details: ['flower', 'flower', 'clover', 'mushroom'],
   },
+  // Sunken Ruins (Ruin Isle, 2026-12-07): pale flagstones gone green at the edges, mossy grey-green
+  // masonry, still dark water
+  ruins: {
+    floor: ['#76785e', '#989a7c', '#a6a888', '#b6b898', '#d4d6b8'],
+    wall: ['#161c18', '#202a24', '#2e3a32', '#3e4c40', '#546652', '#8eaa7a'],
+    face: ['#141a16', '#2e3a32', '#3e4c42', '#506252', '#96b082'],
+    water: ['#1a3a3c', '#24524e', '#3a6e62', '#a8cab4', '#ecf6ee'],
+    grass: ['#2a4a2a', '#3e6634', '#5a8444', '#80a85a'],
+    rock: 'lumps',
+    patch: [0.3, 0.66],
+    details: ['crack', 'moss', 'moss', 'pebble', 'clover'],
+  },
+  // the Weather Tower (Storm Peak): cool steel plates, dark riveted walls, rain pooled blue
+  tower: {
+    floor: ['#6c7684', '#8e98a6', '#9ca6b4', '#acb6c2', '#d2dae2'],
+    wall: ['#12161e', '#1a2030', '#262e40', '#343e54', '#465270', '#9aaccc'],
+    face: ['#10141c', '#2a3244', '#384258', '#4a5670', '#b4c4dc'],
+    water: ['#1e3e70', '#28568e', '#4278b0', '#c8def4', '#ffffff'],
+    grass: ['#3e4a40', '#56645a', '#728274', '#98a898'],
+    rock: 'facets',
+    patch: [0.32, 0.66],
+    details: ['rivet', 'rivet', 'crack', 'pebble'],
+  },
+  // the Coral Trench (Coral Atoll): pale sand on the sea floor, coral walls, deep blue water
+  reef: {
+    floor: ['#8a9a8c', '#b2bca2', '#c0c8ac', '#d0d6ba', '#eef0d8'],
+    wall: ['#2a1426', '#3c1c36', '#5a2a4c', '#7c3a62', '#a8507a', '#f4a0b4'],
+    face: ['#26122a', '#4c2442', '#6a3258', '#8c4470', '#f8b0c0'],
+    water: ['#0e3e6e', '#165a8e', '#2e80b4', '#bfe6f4', '#ffffff'],
+    grass: ['#1e5a4e', '#2a7a62', '#46987a', '#6eba94'],
+    rock: 'lumps',
+    patch: [0.3, 0.68],
+    details: ['shell', 'shell', 'coral', 'weed', 'pebble'],
+  },
 }
 /** The explorations' water and sand (their ground and woods are Flurmimon's tiles). */
 const OUT_WATER: Partial<Record<Theme, string[]>> = {
@@ -259,6 +293,9 @@ const DETAILS: Record<string, { rows: string[]; pal: Record<string, string>; wal
   flower: { rows: ['.p.', 'pyp', '.p.'], pal: { p: '#fff4fa', y: '#ffd84a' } },
   clover: { rows: ['g.g', '.h.'], pal: { g: '#3a8a3a', h: '#2a6a2a' }, wall: true },
   mushroom: { rows: ['rRr', '.s.'], pal: { r: '#e04a3a', R: '#fff0e8', s: '#f2e6cc' }, wall: true },
+  moss: { rows: ['.gg.', 'ghhg', '.g..'], pal: { g: '#4e7a3c', h: '#78a256' }, wall: true },
+  rivet: { rows: ['ab', 'bc'], pal: { a: '#e4eaf0', b: '#8a94a2', c: '#4a5262' } },
+  coral: { rows: ['p.p', 'ppq', '.q.'], pal: { p: '#f47890', q: '#b84462' }, wall: true },
 }
 const FACE = 7 // a wall's face toward the viewer, in px
 
@@ -751,6 +788,12 @@ const LIGHT: Record<Theme, { tint: [number, number, number]; lantern: [number, n
   meadow: { tint: [1, 1, 1], lantern: [1, 1, 1], torch: [1, 0.66, 0.36], power: 0 },
   snowwood: { tint: [1, 1, 1], lantern: [1, 1, 1], torch: [1, 0.66, 0.36], power: 0 },
   shore: { tint: [1, 1, 1], lantern: [1, 1, 1], torch: [1, 0.66, 0.36], power: 0 },
+  // the ruins: a faint violet ambient for the ghosts, torches a little cooler than a cave's
+  ruins: { tint: [0.98, 0.96, 1.08], lantern: [1, 0.9, 0.74], torch: [0.92, 0.7, 1], power: 0.85 },
+  // the tower: a cool storm grey with yellow-white lamps
+  tower: { tint: [0.94, 0.98, 1.06], lantern: [1, 0.96, 0.78], torch: [1, 0.92, 0.5], power: 0.8 },
+  // the trench: blue-green, as if under water
+  reef: { tint: [0.9, 1.02, 1.12], lantern: [0.86, 1, 0.96], torch: [0.6, 0.9, 1], power: 0.8 },
 }
 /**
  * The light for a map: the ambient (raised so floors read bright while the edges keep some mood,

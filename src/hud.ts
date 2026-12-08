@@ -9,7 +9,7 @@ import { GUIDE } from './guide'
 import { learnable, moveLine, movesFor, reachWord } from './moves'
 import { INTROS, OLD_INTRO, introKey } from './intros'
 import { CATALOG, SLOTS, decorDef } from './decor'
-import { CUSTOM_MAX, CUSTOM_MIN, DEX_MILESTONES, EXPEDITIONS, LAMPS, REACH, WEATHER_TYPES, Weather, BALLS, DESTINATIONS, GUIDE_DEX, RESTORE, STONES, TASK_HOURS, berryExp, LogEntry, BOND_FOR_FRIENDSHIP, Ball, DAYCARE_EVERY, DECOR_LOVES, Evolution, FOODS, GROWTH, Game, HABITATS, HABITAT_HOURS, Habitat, ISLANDS, IslandId, JOBS, JobId, Mon, PARTY_MAX, Role, aStone, expToNext, jobEvery, stoneName, MAX_LEVEL, taskIsland, landmarkName } from './game'
+import { CUSTOM_MAX, CUSTOM_MIN, DEX_MILESTONES, EXPEDITIONS, LAMPS, REACH, WEATHER_TYPES, Weather, BALLS, DESTINATIONS, GUIDE_DEX, RESTORE, STONES, TASK_HOURS, berryExp, LogEntry, BOND_FOR_FRIENDSHIP, Ball, DAYCARE_EVERY, DECOR_LOVES, Evolution, FOODS, GROWTH, Game, HABITATS, HABITAT_HOURS, Habitat, ISLANDS, IslandId, JOBS, JobId, Mon, PARTY_MAX, Role, aStone, expToNext, jobEvery, stoneName, MAX_LEVEL, taskIsland, landmarkName, ASKS } from './game'
 import { shop, shopWallet } from './shop'
 
 const BASE = import.meta.env.BASE_URL
@@ -282,6 +282,10 @@ export interface HudHandlers {
   arrange: () => void
   /** Arrange mode with this built habitat picked up. */
   moveHabitat?: (id: string) => void
+  /** Give a Pokémon what it asked for (a request). */
+  answerAsk?: (id: string) => void
+  /** Arrange mode with the egg nest picked up. */
+  moveNest?: () => void
   /** The Friend Island (2026-11-30): this page is it, it is open, going there and back, its decorations. */
   friendMode?: boolean
   friendUnlocked?: () => boolean
@@ -312,6 +316,7 @@ export interface HudHandlers {
   challenge: () => void
   cheats?: () => void
   pet: (id: string) => void
+  release?: (id: string) => void
   toggleSound: () => void
   toggleMusic: () => void
   toggleAlarm: () => void
@@ -361,6 +366,7 @@ export interface CatchOpts {
   onBall: (b: Ball) => void
   onThrow: () => void
   onRun: () => void
+  onBye?: () => void
   shiny?: boolean
 }
 
@@ -552,6 +558,7 @@ export class Hud {
       const c = b.dataset.c!
       if (c === 'throw') this.catchOpts.onThrow()
       else if (c === 'run') this.catchOpts.onRun()
+      else if (c === 'bye') this.catchOpts.onBye?.()
       else this.catchOpts.onBall(c as Ball)
     })
     this.sheet.addEventListener('click', (e) => void this.onSheetClick(e))
@@ -852,7 +859,7 @@ export class Hud {
     this.catchEl.innerHTML = `
       <span class="catch-who"><img class="catch-face" src="${portraitUrl(o.dex)}" alt="" /><span>${o.shiny ? '<span class="shiny-mark">Shiny</span> ' : ''}${o.name} <span class="hint">Lv${o.level}</span></span></span>
       <span class="catch-balls">${balls}</span>
-      <span class="catch-actions"><button class="px-btn primary small" data-c="throw">Throw</button><button class="px-btn small" data-c="run">Run</button></span>`
+      <span class="catch-actions"><button class="px-btn primary small" data-c="throw">Throw</button><button class="px-btn small" data-c="run">Run</button>${o.onBye ? '<button class="px-btn small" data-c="bye">Goodbye</button>' : ''}</span>`
     this.catchEl.hidden = false
     this.el.classList.add('catching')
   }
@@ -1173,7 +1180,8 @@ export class Hud {
           <img class="nest-bowl" src="${nestImg(n)}" alt="" />
           <div class="nest-meters">${spots.map((e) => (e ? `<div class="nest-meter"><span class="bar"><i style="width:${Math.round((e.progress / e.need) * 100)}%"></i></span><span class="hint"><span>${Math.max(0, Math.ceil(e.need - e.progress))}</span> <span>min</span></span></div>` : '<div class="nest-meter"><span class="hint">Empty</span></div>')).join('')}</div>
         </div>
-        <p class="hint nest-line">${s.eggs.length ? 'Each egg hatches after the focused minutes under it.' : 'No eggs yet. They come from the Day Care, finds, streaks and trips.'}${extra > 0 ? ` ${extra === 1 ? 'One more egg waits' : `${extra} more eggs wait`} for room.` : ''}</p>`
+        <p class="hint nest-line">${s.eggs.length ? 'Each egg hatches after the focused minutes under it.' : 'No eggs yet. They come from the Day Care, finds, streaks and trips.'}${extra > 0 ? ` ${extra === 1 ? 'One more egg waits' : `${extra} more eggs wait`} for room.` : ''}</p>
+        ${this.h.friendMode ? '' : `<div class="row-actions nest-move"><button class="px-btn small" data-nestmove="1" ${g.inSession ? 'disabled' : ''}>Move the nest</button></div>`}`
     }
     return ''
   }
@@ -1352,6 +1360,39 @@ export class Hud {
     return JOBS.find((j) => `job:${j.id}` === role)?.name ?? ''
   }
   /**
+   * A Pokémon's request on its card (Paul, 2026-12-07): what it wants in one plain sentence, what
+   * it pays, and a button when you can give it from here.
+   */
+  private askHtml(m: Mon, btn: (attrs: string, label: string, dis?: boolean, primary?: boolean) => string) {
+    const g = this.game
+    const a = g.askOf(m.id)
+    if (!a) return ''
+    const name = esc(g.name(m))
+    const thing = g.askThing(a)
+    const locked = g.inSession
+    const pay = `It will give you ${ASKS[a.kind].shells} shells, and it gains ${g.askExp(m, a.kind)} EXP.`
+    let line = ''
+    let act = ''
+    if (a.kind === 'pat') {
+      line = `${name} would like a pat.`
+      act = btn(`data-ask="${a.id}"`, 'Pet', locked, true)
+    } else if (a.kind === 'berry' || a.kind === 'food' || a.kind === 'star') {
+      line = a.kind === 'berry' ? `${name} is hungry and would like ${thing}.` : a.kind === 'star' ? `${name} is looking for ${thing}.` : `${name} is craving ${thing}.`
+      const have = g.canGive(a)
+      act = btn(`data-ask="${a.id}"`, `Give ${thing}`, locked || !have, true)
+      if (!have && !locked)
+        act += `<span class="hint">${a.kind === 'berry' ? 'The bush grows them while you focus.' : a.kind === 'star' ? 'They come with new kinds of Pokémon and from dungeons.' : 'Kecleon sells it in the shop.'}</span>`
+    } else if (a.kind === 'focus') {
+      line = `${name} wants to focus with you. Finish a session with it in your party.`
+    } else {
+      const who = g.name(a.dex ?? 0)
+      line = `${name} would like to meet your ${esc(who)}. Bring ${esc(who)} into your party here.`
+      const other = g.save.mons.find((x) => x.dex === a.dex && g.roleOf(x.id) === 'box')
+      if (other) act = btn(`data-role="${other.id}|party"`, `Bring ${esc(who)} here`, locked || g.save.party.length >= PARTY_MAX, true)
+    }
+    return `<p class="act-label">Asks</p><div class="ask-cell"><p class="ask-line">${line}</p><p class="hint">${pay}</p>${act ? `<div class="row-actions">${act}</div>` : ''}</div>`
+  }
+  /**
    * One card for a Pokémon wherever it opens (Paul, 2026-11-30): tapped on the island, picked in the
    * Box, or opened in Party or Helpers. Who it is, its EXP and where it is, then Care, Stay and Trip
    * with each label beside its buttons. `close` is the close button's attribute; `pet` adds Pet.
@@ -1409,6 +1450,7 @@ export class Hud {
         <p class="sum-line hint">${this.whereText(m)}. ${fmtMinutes(m.focusedMin)} together.</p>
         ${notes ? `<p class="sum-line hint">${notes}</p>` : ''}
         <div class="mon-detail compact-acts">
+          ${this.askHtml(m, btn)}
           <p class="act-label">Care</p>
           <div class="row-actions">
             ${maxed ? `<button class="px-btn small primary off" data-feed="${m.id}">${icon('oran-berry', 'ico-s')}Feed</button>` : btn(`data-feed="${m.id}"`, `${icon('oran-berry', 'ico-s')}Feed +${berryExp(m.level)}`, locked || s.berries <= 0, true)}
@@ -1424,6 +1466,7 @@ export class Hud {
           ${stays.length ? `<p class="act-label">Stay</p><div class="row-actions">${stays.join('')}</div>` : ''}
           ${islandRow ? `<p class="act-label">Island</p><div class="row-actions">${islandRow}</div>` : ''}
           ${trips ? `<p class="act-label">Trip</p><div class="row-actions">${trips}</div>` : ''}
+          ${!away && !g.species(m.dex)?.guardian ? `<p class="act-label">Goodbye</p><div class="row-actions">${btn(`data-release="${m.id}"`, 'Release', !g.canRelease(m.id))}</div>` : ''}
         </div>
       </div>`
   }
@@ -2174,6 +2217,9 @@ export class Hud {
         this.h.expedition(id, l === '1', l.length > 1 ? l : undefined)
       })
     }
+    if (at('nestmove')) return this.h.moveNest?.()
+    const ask = at('ask')
+    if (ask) return this.h.answerAsk?.(ask)
     const habMove = at('habmove')
     if (habMove) return this.h.moveHabitat?.(habMove)
     const hab = at('habitat')
@@ -2283,6 +2329,15 @@ export class Hud {
         this.confirm(mon, `Move ${this.game.name(mon)} to ${name}?`, () => {
           if (this.game.moveToIsland(mid, isl as IslandId)) this.toast(`${this.game.name(mon)} lives on ${name} now.`)
           else this.note = `${name} has no room.`
+          this.renderSheet()
+        })
+    } else if ((v = id('release'))) {
+      const mon = this.game.mon(v)
+      const mid = v
+      if (mon)
+        this.confirm(mon, `Release ${this.game.name(mon)}? It leaves for good, with a few shells as thanks.`, () => {
+          this.openMon = null
+          this.h.release?.(mid)
           this.renderSheet()
         })
     } else if ((v = id('feed'))) {

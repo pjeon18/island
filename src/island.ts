@@ -85,6 +85,7 @@ export function useIsland(id: string) {
   // Home's greens are Flurmimon's grass tiles' own, so tufts, shading and ruins match the ground
   if (id === 'home') Object.assign(PAL, { grassLight: hex('#a3da9a'), grass: hex('#89cf7e'), grassDark: hex('#5ebe50'), grassDeep: hex('#469b39') })
   if (id === 'ember') return useEmber()
+  if (id in MORE) return useMore(id)
   if (id !== 'frost') return
   const F: Partial<Record<keyof typeof PAL, string>> = {
     deep: '#2a6fae', dusk: '#1c5088', abyss: '#123866', sea: '#3580c2', seaRipple: '#438dca', shallow: '#68b4dc', shallow2: '#a6daf0', foam: '#f4fbff',
@@ -119,6 +120,45 @@ function useSky() {
   }
   for (const [k, v] of Object.entries(K)) PAL[k as keyof typeof PAL] = hex(v!)
   Object.assign(TUFT, { out: '#4f9a78', dark: '#69b98c', mid: '#84cfa0', light: '#c6f2cf' })
+}
+
+/**
+ * The islands of 2026-12-07 (docs/feedback-2026-12-07/NEXT_ISLANDS.md). Ruin Isle is grey stone
+ * under a mossy green with a murky teal sea; Storm Peak is slate rock and windblown heath on a dark
+ * sea; Coral Atoll is white sand, bright grass and a turquoise lagoon.
+ */
+const MORE: Record<string, { pal: Partial<Record<keyof typeof PAL, string>>; tuft: typeof TUFT }> = {
+  ruin: {
+    pal: {
+      deep: '#2a6a78', dusk: '#1e5060', abyss: '#123a46', sea: '#347c88', seaRipple: '#3e8692', shallow: '#5aa8a8', shallow2: '#8cc8c0', foam: '#e8f4ee',
+      sandLight: '#c8c0a8', sand: '#b0a890', sandDark: '#948c76', cliffTop: '#8c8c84', earth: '#6e6a62', earthDark: '#54504a', earthWet: '#3a3834',
+      grassLight: '#a8c890', grass: '#88ad70', grassDark: '#6a9258', grassDeep: '#527844',
+      stone: '#9a9890', stoneLight: '#c0beb4', stoneDark: '#6c6a64',
+    },
+    tuft: { out: '#3e5e30', dark: '#5a7e48', mid: '#7a9e62', light: '#a8c88a' },
+  },
+  storm: {
+    pal: {
+      deep: '#2a4a6a', dusk: '#1e3852', abyss: '#12243a', sea: '#33587c', seaRipple: '#3d6286', shallow: '#5a84a4', shallow2: '#88a8c0', foam: '#e6eef4',
+      sandLight: '#a8a6a0', sand: '#8e8c86', sandDark: '#74726c', cliffTop: '#6c727c', earth: '#545a64', earthDark: '#40444e', earthWet: '#2c3038',
+      grassLight: '#a4b48c', grass: '#8a9c74', grassDark: '#6e8260', grassDeep: '#566a4c',
+      stone: '#8c949e', stoneLight: '#b4bcc4', stoneDark: '#646c78',
+    },
+    tuft: { out: '#3e4e36', dark: '#5e7050', mid: '#7e9068', light: '#a8b890' },
+  },
+  reef: {
+    pal: {
+      deep: '#1e7aa0', dusk: '#18628a', abyss: '#0e4466', sea: '#2a96b8', seaRipple: '#36a2c2', shallow: '#56cad0', shallow2: '#9ee6e0', foam: '#ffffff',
+      sandLight: '#fff4dc', sand: '#f4e4c0', sandDark: '#dcc89c', cliffTop: '#e8d4a8', earth: '#c8a878', earthDark: '#a88a5c', earthWet: '#7a6440',
+      grassLight: '#b4e48c', grass: '#94d26c', grassDark: '#74b852', grassDeep: '#5a9c40',
+    },
+    tuft: { out: '#3e7a2c', dark: '#5a9c40', mid: '#74b852', light: '#b4e48c' },
+  },
+}
+function useMore(id: string) {
+  const m = MORE[id]
+  for (const [k, v] of Object.entries(m.pal)) PAL[k as keyof typeof PAL] = hex(v!)
+  Object.assign(TUFT, m.tuft)
 }
 
 /** Ember Cove (L2): black sand, red earth, dry olive grass, a warmer sea. */
@@ -185,6 +225,9 @@ const BASE_LOBES: [number, number, number, number][] = [
 const EXTRA_LOBES: Record<string, [number, number, number, number][]> = {
   frost: [[58, 82, 22, 14]], // an ice spit to the west
   ember: [[180, 68, 26, 17]], // the crater's shoulder to the north-east
+  ruin: [[180, 68, 24, 15]], // the north-east shoulder, where the old plinth stands
+  storm: [[150, 54, 26, 14]], // the high ground to the north
+  reef: [[60, 84, 26, 14], [182, 96, 24, 13]], // sandbars both ways
 }
 let LOBES = scaleLobes(BASE_LOBES)
 function scaleLobes(xs: [number, number, number, number][]): [number, number, number, number][] {
@@ -928,6 +971,9 @@ export function paintTree(): { img: HTMLCanvasElement; ax: number; ay: number } 
     islandId === 'sky' ? 'tree-pink'
     : islandId === 'frost' ? 'tree-snow'
     : islandId === 'ember' ? 'palm-coco'
+    : islandId === 'ruin' ? 'tree-yellow'
+    : islandId === 'storm' ? 'tree-green'
+    : islandId === 'reef' ? 'palm'
     : ({ spring: 'tree-pink', summer: 'tree-green', autumn: 'tree-orange', winter: 'tree-snowcap' } as Record<string, string>)[currentSeason] ?? 'tree-green'
   const img = piece(name)
   return { img, ax: img.width >> 1, ay: img.height - 6 }

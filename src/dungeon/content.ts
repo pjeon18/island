@@ -31,6 +31,28 @@ export const PACKS: Record<string, { leader: number; minions: number[] }[]> = {
     { leader: 38, minions: [37, 37, 37] }, // Ninetales with Vulpix
     { leader: 105, minions: [104, 104] }, // Marowak with Cubone
   ],
+  'sunken-ruins': [
+    { leader: 356, minions: [355, 355, 355] }, // Dusclops with Duskull
+    { leader: 354, minions: [353, 353] }, // Banette with Shuppet
+    { leader: 437, minions: [436, 436] }, // Bronzong with Bronzor
+    { leader: 344, minions: [343, 343, 343] }, // Claydol with Baltoy
+    { leader: 709, minions: [708, 708] }, // Trevenant with Phantump
+    { leader: 65, minions: [64, 63, 63] }, // Alakazam with Kadabra and Abra
+  ],
+  'weather-tower': [
+    { leader: 310, minions: [309, 309, 309] }, // Manectric with Electrike
+    { leader: 101, minions: [100, 100, 100] }, // Electrode with Voltorb
+    { leader: 596, minions: [595, 595] }, // Galvantula with Joltik
+    { leader: 334, minions: [333, 333] }, // Altaria with Swablu
+    { leader: 279, minions: [278, 278, 278] }, // Pelipper with Wingull
+  ],
+  'coral-trench': [
+    { leader: 121, minions: [120, 120, 120] }, // Starmie with Staryu
+    { leader: 171, minions: [170, 170] }, // Lanturn with Chinchou
+    { leader: 342, minions: [341, 341, 341] }, // Crawdaunt with Corphish
+    { leader: 691, minions: [690, 690] }, // Dragalge with Skrelp
+    { leader: 457, minions: [456, 456] }, // Lumineon with Finneon
+  ],
   'blossom-meadow': [
     { leader: 189, minions: [188, 187, 187] }, // Jumpluff with Skiploom and Hoppip
     { leader: 181, minions: [180, 179, 179] }, // Ampharos with Flaaffy and Mareep
@@ -79,6 +101,9 @@ export const TALKERS: Record<string, number[]> = {
   meadow: [43, 187, 179], // Oddish, Hoppip, Mareep
   snowwood: [459, 220, 225], // Snover, Swinub, Delibird
   shore: [231, 77, 37], // Phanpy, Ponyta, Vulpix
+  ruins: [177, 343, 46], // Natu, Baltoy, Paras
+  tower: [309, 417, 311], // Electrike, Pachirisu, Plusle
+  reef: [370, 170, 341], // Luvdisc, Chinchou, Corphish
 }
 /** What they say. `{dir}` becomes a direction to the switch or the stairs when there is one. */
 export const TALK = {

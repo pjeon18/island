@@ -1,5 +1,24 @@
 # Validation
 
+## Duplicates, goodbye, release (2026-12-07, docs/FIXES_2026-12-07.md)
+- With four Pokémon waiting, 3,000 `pickVisitor` draws never picked a waiting species. Eight forced passers-by on a fresh island gave four different species.
+- Goodbye on the catch bar (real clicks): Squirtle walked off and left `save.wild`. Release on Vaporeon's card, then Yes: it left the party, paid 7 shells and stayed caught in the Pokédex. The partner and both guardians report `canRelease` false.
+- `npx tsc --noEmit` and `npm run build` pass. The save was restored with the endgame cheat.
+
+## Three new islands (2026-12-07, docs/FIXES_2026-12-07.md)
+- Sunken Ruins, Weather Tower and Coral Trench boss floors loaded through the map test (`dungeon.html?map=play`) in their new looks. With the other foes cleared and the party kept alive, each guardian dropped to 29% and used its desperation move: Spiritomb's Phantom Force turned the room dark with only the Shadow Ball warnings showing, Magnezone's Thunder marked two full columns, and Kingdra's Draco Meteor marked a wall-to-wall X.
+- On a test save, sailing to Ruin Isle, Storm Peak and Coral Atoll showed each island's palette, tree, habitats and (on Ruin Isle) the empty plinth, by day and by night. The Goals page listed all six islands with their requirements.
+- Every species in roster.json has a sprite in the manifest. `npx tsc --noEmit` and `npm run build` pass. The save was restored with the endgame cheat afterwards.
+- Not checked: reaching the islands through their real requirements, a full run from the first floor, or tuning by play.
+
+## Second list of 2026-12-07 (docs/feedback-2026-12-07/FEEDBACK.md)
+- Lapras: original, nearest-neighbour and two other shrinks drawn side by side at 8x. The area-majority shrink keeps one-pixel outlines and the palette. In Pier Hollow, Lapras reads cleanly beside Charizard and Pidgeot.
+- Habitats: a save with all four habitats on Home, sailed to Frost Isle and reloaded, moved the rocks and cave to Frost Isle. Home kept the pond and tall grass, with no refund since both had a home.
+- Nest: a real tap on the nest opened Eggs; Move the nest opened arrange mode; a real drag moved it to the lawn right of the pond, and it stayed there with its eggs after a reload.
+- Bosses: Snorlax and Arcanine set to 29% health on their boss floors marked three rows and one full-width row, with their lines. The Earthquake row hit Charizard and missed the two who stepped out.
+- Requests: berry, meeting, pat, focus, food and Star Piece asks each paid their shells and EXP and took the item; bubbles and the card checked by screenshot.
+- `npx tsc --noEmit` and `npm run build` pass.
+
 ## Huge fixes round (2026-12-07, docs/FIXES_2026-12-07.md)
 - Shop: tapping each good leaves the menu where it was; every good's details fit the fixed 92 px box; Back sits beside the name.
 - Habitats: dragged the pond in arrange mode on Home; it saved as `hab:pond` and the ground rebuilt around it. A drop on another thing is refused ("It doesn't fit there.").

@@ -53,6 +53,10 @@ const FLOORS = 4 // three generated floors, then the hand-made boss floor
 const DEEP_LAST = FLOORS + 3 // after a gate's first clear, a run can go on to B5 to B7
 const LAPRAS = 131 // Glacier Grotto's guardian has its own kit
 const ARCANINE = 59 // and Ember Crater's
+// the guardians of the islands past Ember Cove (2026-12-07): Ruin Isle, Storm Peak, Coral Atoll
+const SPIRITOMB = 442
+const MAGNEZONE = 462
+const KINGDRA = 230
 /**
  * A caged Pokémon (2026-11-30, Paul: "really rare, but also make it rare pokemon"): about one run
  * in twelve has one, on one of its three generated floors. An iron chest on the same floor holds
@@ -245,6 +249,7 @@ interface Actor {
   pack?: number // v3: one of a pack (they wake together)
   leader?: boolean // v3: the pack's leader (stronger, drops a chest)
   alt: number // which move of its kit a boss or miniboss uses next
+  ult?: number // a boss's desperation move: 0 not yet, 1 due now, 2+ the casts so far
   svx: number // momentum on slick ice
   svy: number
   role: Role // how an ordinary enemy fights (roleOf); your Pokémon and bosses ignore it
@@ -1130,13 +1135,41 @@ function faint(a: Actor) {
 // while it winds up (Actor.still, captured coordinates), so stepping out of a warning always works.
 // D-F3: each new phase opens with a guarded beat (Actor.guard), a shake and its signature
 // move: the first move of the phase's list below. The lists cycle after that.
-type BossMove = 'burst' | 'slam' | 'rocks' | 'ring' | 'icelane' | 'perish' | 'flame' | 'speed' | 'pools'
-const KITS: Record<'snorlax' | 'lapras' | 'arcanine', BossMove[][]> = {
+type BossMove = 'burst' | 'slam' | 'rocks' | 'ring' | 'icelane' | 'perish' | 'flame' | 'speed' | 'pools' | 'quake' | 'sheercold' | 'inferno'
+  | 'darkring' | 'shadowrain' | 'phantom' | 'bolts' | 'flash' | 'thunder' | 'hydro' | 'twister' | 'draco'
+type BossId = 'snorlax' | 'lapras' | 'arcanine' | 'spiritomb' | 'magnezone' | 'kingdra'
+const KITS: Record<BossId, BossMove[][]> = {
   snorlax: [['burst'], ['slam'], ['rocks', 'rocks', 'burst']],
   lapras: [['ring'], ['icelane', 'ring'], ['perish', 'icelane', 'ring']],
   arcanine: [['flame'], ['speed', 'flame'], ['pools', 'speed', 'flame']],
+  // Spiritomb: rings of dark energy and Shadow Balls falling where you stand
+  spiritomb: [['burst'], ['darkring', 'burst'], ['shadowrain', 'darkring', 'burst']],
+  // Magnezone: Discharge round itself, lightning where you stand, a Flash Cannon down a lane
+  magnezone: [['burst'], ['bolts', 'burst'], ['flash', 'bolts', 'burst']],
+  // Kingdra: Water Pulse rings, a Hydro Pump lane and Twisters where you stand
+  kingdra: [['ring'], ['hydro', 'ring'], ['twister', 'hydro', 'ring']],
 }
-const kitOf = (f: Actor) => KITS[f.dex === LAPRAS ? 'lapras' : f.dex === ARCANINE ? 'arcanine' : 'snorlax']
+const bossId = (f: Actor): BossId =>
+  f.dex === LAPRAS ? 'lapras' : f.dex === ARCANINE ? 'arcanine' : f.dex === SPIRITOMB ? 'spiritomb' : f.dex === MAGNEZONE ? 'magnezone' : f.dex === KINGDRA ? 'kingdra' : 'snorlax'
+const kitOf = (f: Actor) => KITS[bossId(f)]
+/**
+ * Each boss's desperation move (Paul, 2026-12-07: "arcanine at 30% health can start doing a strong
+ * fire attack that attacks an entire horizontal row with a lot of damage ... to make it feel like
+ * a boss fight"). At ULT_AT of its health it stops, says what is coming and uses it at once; after
+ * that it comes back as one move in four. Each covers whole rows or columns of the room, so the
+ * warning is longer than the rest and the way out is to step to a row it doesn't mark.
+ */
+const ULT_AT = 0.3
+const ULT: Record<BossId, { mv: BossMove; name: string; line: string }> = {
+  snorlax: { mv: 'quake', name: 'Earthquake', line: 'The ground shakes in rows. Stand between them.' },
+  lapras: { mv: 'sheercold', name: 'Sheer Cold', line: 'Ice will sweep its row and column. Step out of both.' },
+  arcanine: { mv: 'inferno', name: 'Inferno', line: 'Fire will fill whole rows. Get out of the marked ones.' },
+  spiritomb: { mv: 'phantom', name: 'Phantom Force', line: 'The lights will go out. Only the warnings will show, so keep moving.' },
+  magnezone: { mv: 'thunder', name: 'Thunder', line: 'Lightning will strike two whole columns. Step out of both.' },
+  kingdra: { mv: 'draco', name: 'Draco Meteor', line: 'Meteors will cross the room in an X. Stand between the lines.' },
+}
+const ultOf = (f: Actor) => ULT[bossId(f)]
+const ULT_WARN = 1.5
 /** A boss's phase, checked every frame it is awake: at two thirds and one third. */
 function bossPhase(f: Actor) {
   const hpk = f.hp / f.maxHp
@@ -1151,11 +1184,39 @@ function bossPhase(f: Actor) {
   toast(phase === 2 ? `${f.name} is getting serious!` : `${f.name} is furious!`)
   if (phase === 3 && !f.summoned) summon(f, 2)
 }
+/** At ULT_AT of its health a boss gathers itself for its desperation move, once. */
+function bossUlt(f: Actor) {
+  if (f.ult || f.hp / f.maxHp > ULT_AT) return
+  f.ult = 1
+  f.cd2 = Math.min(f.cd2, 0.6)
+  f.charge = undefined
+  shake = Math.max(shake, 0.5)
+  toast(`${f.name} is gathering its strength for ${ultOf(f).name}! ${ultOf(f).line}`)
+}
 function bossBrain(f: Actor, t: Actor) {
   if (f.cd2 > 0 || f.still > 0 || f.charge) return
-  const list = kitOf(f)[f.phase - 1]
+  const ult = ultOf(f).mv
+  if (f.ult === 1) {
+    f.ult = 2
+    f.cd2 = bossMove(f, t, ult)
+    return
+  }
+  // after its first use, the desperation move joins the last phase's three: one move in four
+  const list = f.ult ? [...kitOf(f)[f.phase - 1], ult] : kitOf(f)[f.phase - 1]
   const mv = list[f.alt++ % list.length]
+  if (mv === ult) f.ult = (f.ult ?? 1) + 1
   f.cd2 = bossMove(f, t, mv)
+}
+/** A warned band across the whole room through (x, y), wall to wall: a row (ux 1) or a column (uy 1). */
+function band(f: Actor, x: number, y: number, ux: number, uy: number, w: number, mult: number, type: string, col: string, after?: (a: { x: number; y: number }, b: { x: number; y: number }) => void) {
+  const a = laneEnd(x, y, -ux, -uy, 400)
+  const b = laneEnd(x, y, ux, uy, 400)
+  warn({ kind: 'lane', x: a.x, y: a.y, x2: b.x, y2: b.y, r: w, at: ULT_WARN, col, from: f, land: () => {
+    if (f.dead) return
+    beams.push({ x: a.x, y: a.y, x2: b.x, y2: b.y, w: w * 2, col, t: 0 })
+    for (const p of party) if (!p.dead && distToSeg(p, a, b) < w + 2) hit(f, p, mult, type)
+    after?.(a, b)
+  } })
 }
 /** Start one warned move; returns the cooldown before the next. */
 function bossMove(f: Actor, t: Actor, mv: BossMove): number {
@@ -1228,6 +1289,112 @@ function bossMove(f: Actor, t: Actor, mv: BossMove): number {
     }
     return 6
   }
+  if (mv === 'inferno') {
+    // a full-width row of fire on the lead's row; from the second time, a second row beside it
+    f.still = ULT_WARN
+    const rows = [t.y]
+    if ((f.ult ?? 0) > 2) rows.push(t.y + (Math.random() < 0.5 ? -1 : 1) * 40)
+    for (const y of rows) band(f, t.x, y, 1, 0, 13, 3.2, 'fire', '#ff6a2a', (a, b) => {
+      // it leaves the row burning for a moment
+      for (let k = 0.1; k < 1; k += 0.2) firePools.push({ x: a.x + (b.x - a.x) * k, y, r: 12, until: time + 2.5, tick: 0.5, from: f })
+    })
+    later(ULT_WARN, () => !f.dead && (pops.push({ x: x0, y: y0 - 36, text: 'Inferno', t: 0, col: '#ff8a3a' }), (shake = Math.max(shake, 0.5))))
+    return 6
+  }
+  if (mv === 'sheercold') {
+    // a full row and a full column crossing at the lead, and the ice stays slick
+    f.still = ULT_WARN
+    const tx = t.x
+    const ty = t.y
+    band(f, tx, ty, 1, 0, 12, 2.8, 'ice', '#9ae8ff', (a, b) => freezeLane(a.x, a.y, b.x, b.y, 5))
+    band(f, tx, ty, 0, 1, 12, 2.8, 'ice', '#9ae8ff', (a, b) => freezeLane(a.x, a.y, b.x, b.y, 5))
+    later(ULT_WARN, () => !f.dead && (pops.push({ x: x0, y: y0 - 36, text: 'Sheer Cold', t: 0, col: '#9ae8ff' }), (shake = Math.max(shake, 0.5))))
+    return 6.5
+  }
+  if (mv === 'quake') {
+    // three rows of shockwave with safe ground between them
+    f.still = ULT_WARN
+    for (const dy of [-44, 0, 44]) band(f, t.x, t.y + dy, 1, 0, 11, 2.8, 'ground', '#c8a868')
+    later(ULT_WARN, () => !f.dead && (pops.push({ x: x0, y: y0 - 36, text: 'Earthquake', t: 0, col: '#e0c890' }), (shake = Math.max(shake, 0.7))))
+    return 6
+  }
+  if (mv === 'darkring') {
+    // Dark Pulse: a ring of dark energy around it; right beside it, or well away, is safe
+    f.still = 1.0
+    warn({ kind: 'ring', x: x0, y: y0, r0: 20, r: 70, at: 1.0, col: '#9a70ff', land: () => {
+      pops.push({ x: x0, y: y0 - 34, text: 'Dark Pulse', t: 0, col: '#b89aff' })
+      rings.push({ x: x0, y: y0 - 4, r: 0, max: 70, col: '#9a70ff', t: 0 })
+      for (const p of party) if (!p.dead && inOval(p, x0, y0, 70) && !inOval(p, x0, y0, 20)) hit(f, p, 1.5, 'dark')
+    } })
+    return 6
+  }
+  if (mv === 'shadowrain' || mv === 'bolts' || mv === 'twister') {
+    // something falls where each of the party stands: Shadow Balls, lightning, or Twisters
+    const k = mv === 'shadowrain' ? { col: '#9a70ff', type: 'ghost', label: 'Shadow Ball', r: 16, mult: 1.8 } : mv === 'bolts' ? { col: '#ffe040', type: 'electric', label: 'Thunderbolt', r: 14, mult: 1.9 } : { col: '#7a70ff', type: 'dragon', label: 'Twister', r: 18, mult: 1.6 }
+    for (const p of alive(party)) {
+      const x = p.x + (Math.random() - 0.5) * 16
+      const y = p.y + (Math.random() - 0.5) * 10
+      warn({ kind: 'circle', x, y, r: k.r, at: 1.0, col: k.col, land: () => {
+        rings.push({ x, y: y - 4, r: 0, max: k.r, col: k.col, t: 0 })
+        for (const q of party) if (!q.dead && inOval(q, x, y, k.r)) hit(f, q, k.mult, k.type)
+        shake = Math.max(shake, 0.15)
+      } })
+    }
+    pops.push({ x: x0, y: y0 - 34, text: k.label, t: 0, col: k.col })
+    return 5
+  }
+  if (mv === 'flash' || mv === 'hydro') {
+    // Flash Cannon or Hydro Pump straight down a lane toward the lead, as far as the first wall
+    f.still = 0.9
+    const k = mv === 'flash' ? { col: '#c0c8d8', type: 'steel', label: 'Flash Cannon' } : { col: '#4aa8ff', type: 'water', label: 'Hydro Pump' }
+    const e = laneEnd(x0, y0, ux, uy, 170)
+    warn({ kind: 'lane', x: x0, y: y0, x2: e.x, y2: e.y, r: 11, at: 0.9, col: k.col, from: f, land: () => {
+      if (f.dead) return
+      pops.push({ x: x0, y: y0 - 34, text: k.label, t: 0, col: k.col })
+      beams.push({ x: x0, y: y0, x2: e.x, y2: e.y, w: 20, col: k.col, t: 0 })
+      for (const p of party) if (!p.dead && distToSeg(p, { x: x0, y: y0 }, e) < 13) hit(f, p, 1.7, k.type)
+    } })
+    return 5
+  }
+  if (mv === 'thunder') {
+    // two whole columns of lightning, one on the lead and one beside it; from the second time, three
+    f.still = ULT_WARN
+    const side = Math.random() < 0.5 ? -1 : 1
+    const cols = [t.x, t.x + side * 44]
+    if ((f.ult ?? 0) > 2) cols.push(t.x - side * 44)
+    for (const x of cols) band(f, x, t.y, 0, 1, 12, 3.0, 'electric', '#ffe040')
+    later(ULT_WARN, () => !f.dead && (pops.push({ x: x0, y: y0 - 36, text: 'Thunder', t: 0, col: '#fff080' }), (shake = Math.max(shake, 0.6))))
+    return 6
+  }
+  if (mv === 'draco') {
+    // two diagonal lines crossing at the lead; the ground between the arms of the X is safe
+    f.still = ULT_WARN
+    const r2 = Math.SQRT1_2
+    band(f, t.x, t.y, r2, r2, 12, 3.0, 'dragon', '#7a70ff')
+    band(f, t.x, t.y, r2, -r2, 12, 3.0, 'dragon', '#7a70ff')
+    later(ULT_WARN, () => !f.dead && (pops.push({ x: x0, y: y0 - 36, text: 'Draco Meteor', t: 0, col: '#b0a8ff' }), (shake = Math.max(shake, 0.6))))
+    return 6
+  }
+  if (mv === 'phantom') {
+    // the lights go out and it vanishes; three volleys of Shadow Balls fall where the party stands,
+    // and only their warnings show in the dark
+    f.still = 0.6
+    blackout = Math.max(blackout, 5)
+    for (let k = 0; k < 3; k++)
+      later(0.6 + k * 1.3, () => {
+        if (f.dead) return
+        for (const p of alive(party)) {
+          const x = p.x + (Math.random() - 0.5) * 12
+          const y = p.y + (Math.random() - 0.5) * 8
+          warn({ kind: 'circle', x, y, r: 17, at: 1.0, col: '#b89aff', land: () => {
+            rings.push({ x, y: y - 4, r: 0, max: 17, col: '#9a70ff', t: 0 })
+            for (const q of party) if (!q.dead && inOval(q, x, y, 17)) hit(f, q, 2.4, 'ghost')
+          } })
+        }
+      })
+    later(0.6, () => !f.dead && pops.push({ x: x0, y: y0 - 36, text: 'Phantom Force', t: 0, col: '#b89aff' }))
+    return 6.5
+  }
   if (mv === 'icelane') {
     // Ice Beam down a lane; the lane stays slick for a few seconds
     f.still = 1.0
@@ -1280,6 +1447,8 @@ function slam(f: Actor, ux: number, uy: number, len: number, w: number, at: numb
   })
 }
 // Arcanine's fire pools: they burn for a few seconds; standing in one hurts twice a second
+/** Spiritomb's Phantom Force: seconds left with the lights out (only the warnings show). */
+let blackout = 0
 let firePools: { x: number; y: number; r: number; until: number; tick: number; from: Actor }[] = []
 function updatePools(dt: number) {
   for (const fp of firePools) {
@@ -1647,6 +1816,7 @@ function floorExtras(n: number) {
   slick.clear()
   boulders = []
   firePools = []
+  blackout = 0
   blocks = []
   blockAt.clear()
   timers = []
@@ -1926,7 +2096,8 @@ const ITEM_SHORT: Record<keyof Items, string> = { oran: 'Oran Berry', sitrus: 'S
  * Pier Hollow 1, Glacier Grotto 2, Ember Crater 3; the deep floors one more.
  */
 function lootTier() {
-  const t = run.dungeon === 'ember-crater' || run.dungeon === 'palm-shore' ? 3 : run.dungeon === 'glacier-grotto' || run.dungeon === 'snowdrift-woods' ? 2 : 1
+  const TIER: Record<string, number> = { 'glacier-grotto': 2, 'snowdrift-woods': 2, 'ember-crater': 3, 'palm-shore': 3, 'sunken-ruins': 4, 'weather-tower': 4, 'coral-trench': 5 }
+  const t = TIER[run.dungeon] ?? 1
   return t + (run.floor > 4 ? 1 : 0)
 }
 /** Shells into the island's purse, within the day's cap. Returns the line to show, or ''. */
@@ -2579,7 +2750,10 @@ function update(dt: number) {
       f.roam = false
       f.cd = Math.max(f.cd, 0.8 + Math.random() * 0.8)
     }
-    if (f.boss && f.awake) bossPhase(f)
+    if (f.boss && f.awake) {
+      bossPhase(f)
+      bossUlt(f)
+    }
     const t = nearest(f, party, f.awake ? Infinity : f.boss ? 84 : f.mini ? 80 : 64)
     if (!f.awake && t) {
       f.awake = true
@@ -2637,6 +2811,7 @@ function update(dt: number) {
   for (const x of due) x.fn()
   updateTraps(dt)
   updatePools(dt)
+  if (blackout > 0) blackout = Math.max(0, blackout - dt)
   updateThings()
   updatePrison()
   tickPrison(dt)
@@ -3319,12 +3494,77 @@ function sizeOf(a: Actor) {
   const w = b.r - b.l
   return w > BIG_W ? BIG_W / w : 1
 }
-/** drawFrame at a scale, foot point fixed, pixels kept hard. */
+/**
+ * One frame of a sheet shrunk by k, made once and kept. A nearest-neighbour shrink at a fraction
+ * like 0.74 keeps some rows and columns of pixels and drops others, which doubled Lapras's outline
+ * in places and broke it in others: "too pixelated and glitchy" (Paul, 2026-12-07). A smooth shrink
+ * muddies the colours instead. Here each new pixel takes the one colour that covers most of its
+ * area in the original, so the sprite keeps its own palette, its outline stays one pixel wide and
+ * unbroken, and nothing is half see-through.
+ */
+const shrunk = new WeakMap<CanvasImageSource, Map<string, HTMLCanvasElement>>()
+const readback = document.createElement('canvas')
+function shrunkFrame(anim: Species['anims']['Idle'], f: number, row: number, k: number) {
+  let byImg = shrunk.get(anim.img)
+  if (!byImg) shrunk.set(anim.img, (byImg = new Map()))
+  const key = `${f},${row},${k},${anim.w},${anim.h}`
+  const hit = byImg.get(key)
+  if (hit) return hit
+  const sw = anim.w
+  const sh = anim.h
+  readback.width = sw
+  readback.height = sh
+  const rg = readback.getContext('2d', { willReadFrequently: true })!
+  rg.clearRect(0, 0, sw, sh)
+  rg.drawImage(anim.img, f * sw, row * sh, sw, sh, 0, 0, sw, sh)
+  const sd = rg.getImageData(0, 0, sw, sh).data
+  const c = document.createElement('canvas')
+  const w = (c.width = Math.max(1, Math.round(sw * k)))
+  const h = (c.height = Math.max(1, Math.round(sh * k)))
+  const cg = c.getContext('2d')!
+  const out = cg.createImageData(w, h)
+  const fx = sw / w
+  const fy = sh / h
+  const weight = new Map<number, number>()
+  for (let y = 0; y < h; y++)
+    for (let x = 0; x < w; x++) {
+      weight.clear()
+      const x0 = x * fx
+      const x1 = x0 + fx
+      const y0 = y * fy
+      const y1 = y0 + fy
+      for (let sy = Math.floor(y0); sy < Math.min(sh, Math.ceil(y1)); sy++) {
+        const oy = Math.min(y1, sy + 1) - Math.max(y0, sy)
+        for (let sx = Math.floor(x0); sx < Math.min(sw, Math.ceil(x1)); sx++) {
+          const ox = Math.min(x1, sx + 1) - Math.max(x0, sx)
+          const i = (sy * sw + sx) * 4
+          // clear counts a touch less, so a thin part of the body is not eaten away
+          const clear = sd[i + 3] < 128
+          const key = clear ? -1 : (sd[i] << 16) | (sd[i + 1] << 8) | sd[i + 2]
+          weight.set(key, (weight.get(key) ?? 0) + ox * oy * (clear ? 0.9 : 1))
+        }
+      }
+      let best = -1
+      let most = -1
+      for (const [kk, v] of weight) if (v > most) (most = v), (best = kk)
+      const j = (y * w + x) * 4
+      if (best >= 0) {
+        out.data[j] = (best >> 16) & 255
+        out.data[j + 1] = (best >> 8) & 255
+        out.data[j + 2] = best & 255
+        out.data[j + 3] = 255
+      }
+    }
+  cg.putImageData(out, 0, 0)
+  byImg.set(key, c)
+  return c
+}
+/** drawFrame at a scale, foot point fixed. */
 function drawFrameAt(g: CanvasRenderingContext2D, anim: Species['anims']['Idle'], f: number, dir: number, x: number, y: number, k: number) {
   if (k === 1) return drawFrame(g, anim, f, dir, x, y)
   const row = anim.rows === 1 ? 0 : dir % anim.rows
   g.imageSmoothingEnabled = false
-  g.drawImage(anim.img, f * anim.w, row * anim.h, anim.w, anim.h, Math.round(x - anim.ax * k), Math.round(y - anim.ay * k), Math.round(anim.w * k), Math.round(anim.h * k))
+  g.drawImage(shrunkFrame(anim, f, row, k), Math.round(x - anim.ax * k), Math.round(y - anim.ay * k))
 }
 function drawActor(g: CanvasRenderingContext2D, a: Actor, cx: number, cy: number) {
   const k = sizeOf(a)
@@ -3343,10 +3583,10 @@ function drawActor(g: CanvasRenderingContext2D, a: Actor, cx: number, cy: number
   g.fillStyle = 'rgba(0,0,0,0.35)'
   g.fillRect(Math.round(x - 6), Math.round(y - 1), 12, 2)
   if (a.hurt > 0 || a.dash > 0 || a.guard > 0 || a.wind > 0 || a.brace > 0 || a.frozen > 0) {
-    scratch.width = anim.w
-    scratch.height = anim.h
+    scratch.width = Math.max(1, Math.round(anim.w * k))
+    scratch.height = Math.max(1, Math.round(anim.h * k))
     const sg = scratch.getContext('2d')!
-    drawFrame(sg, anim, f, a.dir, anim.ax, anim.ay)
+    drawFrameAt(sg, anim, f, a.dir, anim.ax * k, anim.ay * k, k)
     sg.globalCompositeOperation = 'source-atop'
     sg.fillStyle =
       a.hurt > 0
@@ -3364,7 +3604,7 @@ function drawActor(g: CanvasRenderingContext2D, a: Actor, cx: number, cy: number
               : 'rgba(255,236,190,0.35)'
     sg.fillRect(0, 0, anim.w, anim.h)
     g.imageSmoothingEnabled = false
-    g.drawImage(scratch, Math.round(x - anim.ax * k), Math.round(y - anim.ay * k), Math.round(anim.w * k), Math.round(anim.h * k))
+    g.drawImage(scratch, Math.round(x - anim.ax * k), Math.round(y - anim.ay * k))
   } else drawFrameAt(g, anim, f, a.dir, x, y, k)
   // a status shows as a small mark over its head, in the status's colour, pulsing slowly
   // your side shows a support move's lift (orange) and guard (pale blue) the same way (v3)
@@ -3732,6 +3972,17 @@ function render() {
     fg.clip()
     fg.drawImage(dcv, 0, 0)
     fg.restore()
+  }
+  if (blackout > 0) {
+    // Phantom Force: near black, fading in and out, with a small glow left round the one you steer
+    const k = Math.min(1, blackout / 0.4, (5 - blackout) / 0.4 + 0.15)
+    const mx = me.x - cx
+    const my = me.y - cy - 8
+    const gr = fg.createRadialGradient(mx, my, 8, mx, my, 34)
+    gr.addColorStop(0, 'rgba(6, 4, 12, 0)')
+    gr.addColorStop(1, `rgba(6, 4, 12, ${0.94 * k})`)
+    fg.fillStyle = gr
+    fg.fillRect(0, 0, VW, VH)
   }
   afterLight(cx, cy)
 }

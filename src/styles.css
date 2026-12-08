@@ -246,6 +246,10 @@ body { -webkit-font-smoothing: none; }
 .compact-acts .act-label { margin: 0; padding-top: 6px; color: var(--fr-soft); }
 .compact-acts .row-actions { margin-top: 0; }
 .compact-acts .stone-row { grid-column: 2; }
+/* a Pokémon's request: its sentence, what it pays, then the button (2026-12-07) */
+.compact-acts .ask-cell { padding-top: 6px; }
+.ask-cell p { margin: 0 0 2px; }
+.ask-cell .row-actions { margin-top: 4px; flex-wrap: wrap; align-items: center; }
 /* a reason under the buttons it explains (2026-12-04: level 100 does not eat berries) */
 .compact-acts .act-why { grid-column: 1 / -1; margin: 0; }
 

@@ -14,7 +14,7 @@ import { HABITATS, type Habitat } from './game'
 import type { Hud } from './hud'
 import { H, W } from './island'
 import { LANDMARK_SPOTS, landmarkArt, spotOf as landmarkSpot } from './landmarks'
-import { NEST, Scene } from './scene'
+import { NEST_SPOT, Scene, nestArt } from './scene'
 
 interface Deps {
   canvas: HTMLCanvasElement
@@ -57,6 +57,10 @@ const habArt = (id: Habitat): DecorArt => {
   const a = id === 'grass' ? grassHabitatArt() : habitatArt(id)!
   return { img: a.img, ax: a.ax, ay: a.ay, r: 10 }
 }
+/** The egg nest moves too, and can't be put away (Paul, 2026-12-07: "should be ... moveable"). */
+const NEST_SLOT = 'nest'
+// its reach covers the eggs that sit up in the straw, so nothing stands over them
+const nestDecor = (): DecorArt => ({ ...nestArt(), r: 8, reach: { x0: -8, x1: 8, y0: -9, y1: 2 } })
 type Oval = { x: number; y: number; rx: number; ry: number }
 
 const opaqueCols = new WeakMap<HTMLCanvasElement, number[]>()
@@ -179,9 +183,13 @@ export function createArrange(d: Deps) {
   const hutArt = () => landmarkArt('hut', true)
   /** The habitats built on this island (none on the Friend Island). */
   const habs = (): Habitat[] => (P.friend ? [] : game.save.habitats)
-  const spotOf = (slot: string) => (slot === HUT ? hutSpot() : isHab(slot) ? habitatSpot(habOf(slot), pos()) : pos()[slot] ?? P.slots.find((s) => s.id === slot)!)
+  const spotOf = (slot: string) =>
+    slot === HUT ? hutSpot() : isHab(slot) ? habitatSpot(habOf(slot), pos()) : slot === NEST_SLOT ? pos().nest ?? NEST_SPOT : pos()[slot] ?? P.slots.find((s) => s.id === slot)!
+  /** Pieces that move but are never put away: the hut, the habitats and the nest. */
+  const fixedPiece = (slot: string | null) => slot === HUT || slot === NEST_SLOT || (!!slot && isHab(slot))
   /** What a slot shows: its decoration, the hut, or a habitat. */
-  const artOf = (slot: string) => (slot === HUT ? hutArt() : isHab(slot) ? habArt(habOf(slot)) : D().slots[slot] ? decorArt(D().slots[slot]!) : undefined)
+  const artOf = (slot: string) =>
+    slot === HUT ? hutArt() : isHab(slot) ? habArt(habOf(slot)) : slot === NEST_SLOT ? (P.friend ? undefined : nestDecor()) : D().slots[slot] ? decorArt(D().slots[slot]!) : undefined
   /** Ground a piece may not stand on that has no picture to compare. */
   function blocked(): Oval[] {
     const i = isl()
@@ -195,12 +203,9 @@ export function createArrange(d: Deps) {
       }
       return out
     }
-    // The tree, bush, tall grass and habitats are tested by their pixels in `fits`; these ovals are
-    // only for ground that has no picture to compare: the nest, the pier steps and the doorway.
-    const out: Oval[] = [
-      { x: NEST.x, y: NEST.y, rx: 10, ry: 6 },
-      { x: i.dock.x + i.dock.w / 2, y: i.dock.y0, rx: i.dock.w / 2 + 6, ry: 10 },
-    ]
+    // The tree, bush, tall grass, habitats and nest are tested by their pixels in `fits`; these
+    // ovals are only for ground that has no picture to compare: the pier steps and the doorway.
+    const out: Oval[] = [{ x: i.dock.x + i.dock.w / 2, y: i.dock.y0, rx: i.dock.w / 2 + 6, ry: 10 }]
     if (scene.gate) out.push({ x: scene.gate.x, y: scene.gate.y, rx: 10, ry: 6 })
     if (game.save.island === 'home') out.push({ ...LANDMARK_SPOTS.pier, rx: 16, ry: 8 })
     return out
@@ -262,6 +267,8 @@ export function createArrange(d: Deps) {
       if (a && s !== slot) others.push([s, a])
     }
     for (const h of habs()) if (HAB + h !== slot) others.push([HAB + h, habArt(h)])
+    // the nest, and the eggs and Day Care pair around it: a little room beyond its straw
+    if (!P.friend && slot !== NEST_SLOT) others.push([NEST_SLOT, nestDecor()])
     for (const [s, a] of others) {
       const p = spotOf(s)
       if (clashPic(a, p.x, p.y)) { why = s; return false }
@@ -297,11 +304,18 @@ export function createArrange(d: Deps) {
     }
     return best
   }
+  /** The nest, if a point is on it (its straw and the eggs above). */
+  const nestHit = (x: number, y: number) => {
+    if (P.friend) return null
+    const p = spotOf(NEST_SLOT)
+    return Math.abs(x - p.x) <= 8 && y >= p.y - 8 && y <= p.y + 3 ? { slot: NEST_SLOT, y: p.y } : null
+  }
   const pick = (x: number, y: number) => {
     const d = decorAt(scene, x, y)
     const hb = habAt(x, y)
-    if (d && (!hb || d.y >= hb.y)) return d.slot
-    if (hb) return hb.slot
+    const ns = nestHit(x, y)
+    const front = [d, hb, ns].filter(Boolean).sort((a, b) => b!.y - a!.y)[0]
+    if (front) return front.slot
     if (!hutHere()) return null
     const a = hutArt()
     const h = hutSpot()
@@ -352,6 +366,7 @@ export function createArrange(d: Deps) {
       // hide the real one while its ghost follows the pointer
       if (slot === HUT) d.landmarks(true)
       else if (isHab(slot)) scene.hideHabitat(habOf(slot))
+      else if (slot === NEST_SLOT) scene.nestHidden = true
       else scene.setDecor({ ...D().slots, [slot]: null }, pos())
     }
     render()
@@ -389,6 +404,7 @@ export function createArrange(d: Deps) {
     } else if (drag.moved) hud.toast("It doesn't fit there.")
     if (drag.slot === HUT) d.landmarks()
     if (isHab(drag.slot)) scene.hideHabitat(null)
+    if (drag.slot === NEST_SLOT) scene.nestHidden = false
     bar.classList.remove('dragging')
     drag = null
     redraw()
@@ -408,7 +424,7 @@ export function createArrange(d: Deps) {
     const placed = new Set(Object.values(s.slots).filter(Boolean))
     const stored = s.owned.filter((id) => !placed.has(id) && P.placeable(id))
     const name = P.name
-    const sel = selected === HUT ? 'Pokémon Center hut' : selected && isHab(selected) ? HABITATS.find((h) => h.id === habOf(selected!))?.name ?? 'Habitat' : selected && s.slots[selected] ? name(s.slots[selected]!) : null
+    const sel = selected === HUT ? 'Pokémon Center hut' : selected === NEST_SLOT ? 'Egg nest' : selected && isHab(selected) ? HABITATS.find((h) => h.id === habOf(selected!))?.name ?? 'Habitat' : selected && s.slots[selected] ? name(s.slots[selected]!) : null
     // one strip along the bottom edge, so the island stays in view (Paul, 2026-11-30): what to do and
     // the buttons on top, the stored decorations as pictures in a row you can scroll
     const tip = sel ? `${sel}. Drag it to move it.` : stored.length && !free.length ? 'No free spots. Put one away to make room.' : stored.length ? 'Drag a decoration or a habitat to move it, or tap a stored one to place it.' : 'Drag a decoration or a habitat to move it.'
@@ -416,7 +432,7 @@ export function createArrange(d: Deps) {
       <div class="arr-top">
         <p>${tip}</p>
         <div class="row-actions">
-          ${sel && selected !== HUT && !isHab(selected!) ? '<button class="px-btn small" data-a-store="1">Put away</button>' : ''}
+          ${sel && !fixedPiece(selected) ? '<button class="px-btn small" data-a-store="1">Put away</button>' : ''}
           <button class="px-btn small primary" data-a-done="1">Done</button>
         </div>
       </div>
@@ -428,7 +444,7 @@ export function createArrange(d: Deps) {
     e.stopPropagation()
     const s = D()
     if (t.dataset.aDone) return close()
-    if (t.dataset.aStore && selected && selected !== HUT && !isHab(selected)) {
+    if (t.dataset.aStore && selected && !fixedPiece(selected)) {
       s.slots[selected] = null
       delete pos()[selected]
       selected = null
@@ -521,10 +537,9 @@ export function createArrange(d: Deps) {
         pos()[slot] = at
         moved = true
       }
-      // then any habitat still on something fixed; one with nowhere to go stays where it is
-      for (const h of habs()) {
-        const slot = HAB + h
-        const art = habArt(h)
+      // then any habitat, then the nest, still on something fixed; one with nowhere to go stays
+      for (const slot of [...habs().map((h) => HAB + h), ...(P.friend ? [] : [NEST_SLOT])]) {
+        const art = artOf(slot)!
         const p = spotOf(slot)
         if (fits(slot, art, p.x, p.y)) continue
         const at = nearestFit(slot, art, p.x, p.y)

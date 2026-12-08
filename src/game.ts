@@ -160,10 +160,10 @@ export interface Find {
   y?: number
 }
 export type Weather = 'clear' | 'rain' | 'fog' | 'sun' | 'snow'
-export type Habitat = 'pond' | 'rocks' | 'grass' | 'cave' | 'spring'
+export type Habitat = 'pond' | 'rocks' | 'grass' | 'cave' | 'spring' | 'shrine' | 'moss' | 'tower' | 'coral'
 
 // ---------- islands (stage 4) ----------
-export type IslandId = 'home' | 'frost' | 'ember'
+export type IslandId = 'home' | 'frost' | 'ember' | 'ruin' | 'storm' | 'reef'
 export const ISLANDS: {
   id: IslandId
   name: string
@@ -181,6 +181,11 @@ export const ISLANDS: {
   { id: 'frost', name: 'Frost Isle', guardian: { dex: 131, level: 48, where: 'resting at the bottom of Glacier Grotto' }, dungeon: 'glacier-grotto', explore: { id: 'snowdrift-woods', name: 'Snowdrift Woods', hours: 0 }, unlock: { from: 'home', share: 0, hours: 0 }, wildLevel: 5 },
   // the third island (L2, 2026-11-12): reached from the restored old pier, after Lapras
   { id: 'ember', name: 'Ember Cove', guardian: { dex: 59, level: 62, where: 'at the mouth of the crater' }, dungeon: 'ember-crater', explore: { id: 'palm-shore', name: 'Palm Shore', hours: 0 }, unlock: { from: 'frost', share: 0.6, hours: 50, landmark: 'lighthouse' }, wildLevel: 10 },
+  // the next three (Paul, 2026-12-07: "Add more of the next islands!"; docs/feedback-2026-12-07/NEXT_ISLANDS.md).
+  // No rowboat place yet; each opens from the island before it, with its guardian beaten.
+  { id: 'ruin', name: 'Ruin Isle', guardian: { dex: 442, level: 72, where: 'bound to the keystone under the ruins' }, dungeon: 'sunken-ruins', unlock: { from: 'ember', share: 0.5, hours: 80 }, wildLevel: 15 },
+  { id: 'storm', name: 'Storm Peak', guardian: { dex: 462, level: 82, where: 'at the top of the weather tower' }, dungeon: 'weather-tower', unlock: { from: 'ruin', share: 0.5, hours: 110 }, wildLevel: 20 },
+  { id: 'reef', name: 'Coral Atoll', guardian: { dex: 230, level: 92, where: 'at the bottom of the trench' }, dungeon: 'coral-trench', unlock: { from: 'storm', share: 0.5, hours: 140 }, wildLevel: 25 },
 ]
 /**
  * Frost Isle opens when Snorlax is beaten (2026-11-18, Paul: the game should lead you into the
@@ -288,10 +293,15 @@ export const HABITATS: { id: Habitat; name: string; stars: number; shells: numbe
   // each island has its own habitats (Paul, 2026-12-04)
   { id: 'grass', name: 'Tall grass', stars: 2, shells: 60, types: ['bug', 'grass'], islands: ['home'] },
   { id: 'pond', name: 'Pond', stars: 3, shells: 100, types: ['water'], islands: ['home'] },
-  { id: 'rocks', name: 'Rocks', stars: 2, shells: 80, types: ['rock', 'ground'], islands: ['frost', 'ember'] },
+  { id: 'rocks', name: 'Rocks', stars: 2, shells: 80, types: ['rock', 'ground'], islands: ['frost', 'ember', 'storm', 'reef'] },
   { id: 'cave', name: 'Cave', stars: 3, shells: 120, types: ['rock', 'ghost', 'poison', 'dark'], islands: ['frost'] },
   // Ember Cove's own habitat, where the pond would be (L2)
   { id: 'spring', name: 'Hot spring', stars: 3, shells: 140, types: ['fire', 'ground'], islands: ['ember'] },
+  // the islands of 2026-12-07 (docs/feedback-2026-12-07/NEXT_ISLANDS.md)
+  { id: 'moss', name: 'Moss bed', stars: 3, shells: 160, types: ['grass', 'bug'], islands: ['ruin'] },
+  { id: 'shrine', name: 'Shrine', stars: 4, shells: 200, types: ['ghost', 'psychic'], islands: ['ruin'] },
+  { id: 'tower', name: 'Lightning tower', stars: 4, shells: 220, types: ['electric', 'steel'], islands: ['storm'] },
+  { id: 'coral', name: 'Coral bed', stars: 4, shells: 240, types: ['water', 'fairy', 'dragon'], islands: ['reef'] },
 ]
 export const HABITAT_HOURS: Partial<Record<Habitat, number>> = { cave: 10 }
 /**
@@ -429,6 +439,41 @@ export interface Save {
   guestbook?: { name: string; t: number; text?: string }[] // friends who signed your signpost (L12), with a message since 2026-11-30
   togetherMin?: number // focused minutes with a friend; they count twice toward restoration
   deepTries: Record<string, number> // failed throws at each dungeon's special Pokémon (each makes the next likelier)
+  /** What your Pokémon have asked for and not had yet (REQUESTS, 2026-12-07). */
+  asks?: Ask[]
+  /** When the last request was made, so a quiet island gets one now and then. */
+  askAt?: number
+}
+
+// ---------- requests (Paul, 2026-12-07) ----------
+/**
+ * Now and then a Pokémon in your party asks for something: a berry because it is hungry, a pat, a
+ * Star Piece it is looking for, to meet one of your other Pokémon, or to focus a session with you.
+ * Giving it what it asked for pays a lot of shells and a lot of EXP to that Pokémon. Asks are never
+ * pressing: at most ASK_MAX wait at once, and one nobody answers goes quietly after ASK_LIFE.
+ */
+export type AskKind = 'pat' | 'berry' | 'food' | 'star' | 'focus' | 'meet'
+export interface Ask {
+  id: string
+  mon: string // who asks
+  kind: AskKind
+  food?: string // for 'food': which one
+  dex?: number // for 'meet': the species it wants to meet
+  at: number
+}
+export const ASK_MAX = 2
+export const ASK_LIFE = 24 * 3600 * 1000
+/** A finished session brings a request this often; a quiet island gets one after ASK_QUIET. */
+export const ASK_CHANCE = 0.5
+export const ASK_QUIET = 3 * 3600 * 1000
+/** How often each kind is asked, and what it pays: shells, and EXP as levels' worth at its level. */
+export const ASKS: Record<AskKind, { weight: number; shells: number; levels: number }> = {
+  pat: { weight: 22, shells: 40, levels: 1 },
+  berry: { weight: 24, shells: 60, levels: 1.5 },
+  food: { weight: 14, shells: 80, levels: 2 },
+  focus: { weight: 16, shells: 80, levels: 2 },
+  meet: { weight: 16, shells: 120, levels: 4 },
+  star: { weight: 8, shells: 150, levels: 3 },
 }
 
 /** The special Pokémon deep in each dungeon, met after a clear. */
@@ -499,6 +544,8 @@ export const CUSTOM_MAX = 360
 export const SHORT_SESSION = 30 * 60
 export const LONG_SESSION = 60 * 60
 export const OPEN_COMPLETE = SHORT_SESSION // an Open session must reach this to count as complete
+/** How often a line you already own comes by, against one you don't (Paul, 2026-12-07). */
+export const OWNED_ODDS = 0.25
 export const FLEE_AFTER = 3 // break-frees before a rare Pokémon or starter runs off
 export const IDLE_THRESHOLD = 10 * 60 // idle detector threshold
 export const OPEN_VISIT_EVERY = 30 * 60
@@ -600,6 +647,30 @@ export function emptySave(): Save {
   }
 }
 
+/**
+ * Every habitat stands on an island it belongs to (Paul, 2026-12-07: "Buying a habitat once
+ * unlocks it for every island"). Saves from before each island had its own habitats (2026-12-04),
+ * and the endgame preset, kept Frost Isle's rocks and cave on Home. One on the wrong island moves
+ * to an island you have reached where it belongs and it isn't built yet, free since it was paid
+ * for; if there is none, its Star Pieces and shells are given back.
+ */
+function sortHabitats(m: Save) {
+  const lists: [IslandId, Habitat[]][] = [[m.island, m.habitats], ...(Object.entries(m.stash) as [IslandId, IslandState][]).filter(([, st]) => st).map(([id, st]) => [id, st.habitats] as [IslandId, Habitat[]])]
+  for (const [isl, list] of lists) {
+    for (const id of [...list]) {
+      const h = HABITATS.find((x) => x.id === id)
+      if (h && h.islands.includes(isl)) continue
+      list.splice(list.indexOf(id), 1)
+      if (!h) continue
+      const home = lists.find(([to, l]) => h.islands.includes(to) && !l.includes(id))
+      if (home) home[1].push(id)
+      else {
+        m.starPieces += h.stars
+        m.shells += h.shells
+      }
+    }
+  }
+}
 export function loadSave(): Save {
   try {
     const raw = localStorage.getItem(KEY)
@@ -623,6 +694,7 @@ export function loadSave(): Save {
         // saves from before the top level was capped kept piling EXP onto a level 100 Pokémon,
         // and its card counted down to a level that never comes (Paul, 2026-12-04)
         for (const mon of m.mons) if (mon.level >= MAX_LEVEL) mon.exp = 0
+        sortHabitats(m)
         return m
       }
     }
@@ -654,6 +726,8 @@ export type GameEvent =
   | { type: 'weather'; kind: Weather }
   | { type: 'caught'; wild: Wild; mon: Mon; newSpecies: boolean; star?: boolean }
   | { type: 'habitat'; id: Habitat }
+  | { type: 'askNew'; ask: Ask; mon: Mon }
+  | { type: 'askDone'; ask: Ask; mon: Mon; shells: number; exp: number; levels: number }
   | { type: 'bait'; food: string | null }
   | { type: 'egg'; egg: Egg }
   | { type: 'hatching'; egg: Egg }
@@ -1055,6 +1129,135 @@ export class Game {
     this.emit({ type: 'fed', mon: m, levels: m.level - before, exp })
     return true
   }
+  // ---------- requests ----------
+  /** Open requests from Pokémon in this island's party (others wait until you are back). */
+  get asks() {
+    const here = new Set(this.save.party)
+    return (this.save.asks ?? []).filter((a) => here.has(a.mon))
+  }
+  askOf(monId: string) {
+    return this.asks.find((a) => a.mon === monId) ?? null
+  }
+  /** EXP a request pays: so many levels' worth at the Pokémon's level, counted level by level. */
+  askExp(m: Mon, kind: AskKind) {
+    let left = ASKS[kind].levels
+    let lv = m.level
+    let exp = 0
+    while (left > 0 && lv < MAX_LEVEL) {
+      exp += Math.round(expToNext(lv) * Math.min(1, left))
+      left -= 1
+      lv++
+    }
+    return Math.max(10, exp)
+  }
+  /** What the asked-for thing is called, for its line and button. */
+  askThing(a: Ask) {
+    if (a.kind === 'berry') return 'an Oran Berry'
+    if (a.kind === 'star') return 'a Star Piece'
+    if (a.kind === 'food') {
+      const n = FOODS.find((f) => f.id === a.food)?.name
+      if (!n) return 'a treat'
+      // Honey is poured, not counted
+      return a.food === 'honey' ? `some ${n}` : /^[AEIOU]/.test(n) ? `an ${n}` : `a ${n}`
+    }
+    if (a.kind === 'meet') return `your ${this.name(a.dex ?? 0)}`
+    return ''
+  }
+  /** Can you give what it asked for right now (berry, food or Star Piece in the bag)? */
+  canGive(a: Ask) {
+    if (this.save.session) return false
+    if (a.kind === 'berry') return this.save.berries > 0
+    if (a.kind === 'star') return this.save.starPieces > 0
+    if (a.kind === 'food') return (this.save.foods[a.food ?? ''] ?? 0) > 0
+    return false
+  }
+  /** Drop asks that went unanswered too long, or whose Pokémon or wish is gone. */
+  private pruneAsks() {
+    const now = this.now()
+    this.save.asks = (this.save.asks ?? []).filter((a) => now - a.at < ASK_LIFE && this.mon(a.mon) && (a.kind !== 'meet' || this.save.mons.some((m) => m.dex === a.dex)))
+  }
+  /**
+   * Maybe a new request from someone in the party who isn't asking already. `force` skips the dice
+   * (and the debug panel uses `kind`). Returns the new ask, if one came.
+   */
+  rollAsk(force = false, kind?: AskKind) {
+    this.pruneAsks()
+    const asks = (this.save.asks ??= [])
+    if (this.save.session || this.save.tutorial !== 'done') return null
+    if (asks.filter((a) => this.save.party.includes(a.mon)).length >= ASK_MAX) return null
+    if (!force && Math.random() > ASK_CHANCE) return null
+    const free = this.party.filter((m) => !asks.some((a) => a.mon === m.id))
+    if (!free.length) return null
+    const m = free[Math.floor(Math.random() * free.length)]
+    const meetable = this.meetable(m)
+    const kinds = (Object.keys(ASKS) as AskKind[]).filter((k) => (k !== 'meet' || meetable.length) && (k !== 'food' || FOODS.length))
+    let pick: AskKind = kind && kinds.includes(kind) ? kind : kinds[0]
+    if (!kind) {
+      let r = Math.random() * kinds.reduce((n, k) => n + ASKS[k].weight, 0)
+      for (const k of kinds) if ((r -= ASKS[k].weight) <= 0) { pick = k; break }
+    }
+    const a: Ask = { id: Math.random().toString(36).slice(2, 10), mon: m.id, kind: pick, at: this.now() }
+    if (pick === 'food') {
+      // a food that suits its type, if there is one
+      const types = this.species(m.dex)?.types ?? []
+      const suits = FOODS.filter((f) => f.types.some((t) => types.includes(t)))
+      const list = suits.length ? suits : FOODS
+      a.food = list[Math.floor(Math.random() * list.length)].id
+    }
+    if (pick === 'meet') a.dex = meetable[Math.floor(Math.random() * meetable.length)]
+    asks.push(a)
+    this.save.askAt = this.now()
+    this.persist()
+    this.emit({ type: 'askNew', ask: a, mon: m })
+    return a
+  }
+  /**
+   * Species a Pokémon could ask to meet: ones you own that aren't in this island's party already
+   * and aren't its own kind. Those sharing a type with it come first, then any.
+   */
+  private meetable(m: Mon) {
+    const inParty = new Set(this.party.map((x) => x.dex))
+    const owned = [...new Set(this.save.mons.map((x) => x.dex))].filter((d) => d !== m.dex && !inParty.has(d) && this.species(d))
+    const types = this.species(m.dex)?.types ?? []
+    const kin = owned.filter((d) => this.species(d)?.types?.some((t) => types.includes(t)))
+    return kin.length ? kin : owned
+  }
+  /** Give what was asked for (berry, food, Star Piece), or answer a pat. Pays out if it is done. */
+  answerAsk(id: string) {
+    const a = (this.save.asks ?? []).find((x) => x.id === id)
+    if (!a || this.save.session) return false
+    if (a.kind === 'berry' || a.kind === 'star' || a.kind === 'food') {
+      if (!this.canGive(a)) return false
+      if (a.kind === 'berry') this.save.berries--
+      else if (a.kind === 'star') this.save.starPieces--
+      else this.save.foods[a.food!]--
+    } else if (a.kind !== 'pat') return false
+    return this.payAsk(a)
+  }
+  /** A pat answers a pat request (tapping the Pokémon, or Pet on its card). */
+  patted(monId: string) {
+    const a = this.asks.find((x) => x.mon === monId && x.kind === 'pat')
+    return a && !this.save.session ? this.payAsk(a) : false
+  }
+  /** A meeting is answered when the one it wanted to meet is in this island's party with it. */
+  checkMeets() {
+    const dexes = new Set(this.party.map((m) => m.dex))
+    for (const a of this.asks.filter((x) => x.kind === 'meet' && dexes.has(x.dex!))) this.payAsk(a)
+  }
+  private payAsk(a: Ask) {
+    const m = this.mon(a.mon)
+    this.save.asks = (this.save.asks ?? []).filter((x) => x.id !== a.id)
+    if (!m) return false
+    const shells = ASKS[a.kind].shells
+    const exp = this.askExp(m, a.kind)
+    const before = m.level
+    this.save.shells += shells
+    this.addExp(m, exp)
+    this.persist()
+    this.emit({ type: 'askDone', ask: a, mon: m, shells, exp, levels: m.level - before })
+    return true
+  }
+
   /** Give a stone; the evolution happens during the next focus session. */
   giveStone(id: string, item: string) {
     const m = this.mon(id)
@@ -1336,8 +1539,12 @@ export class Game {
       this.seaRoll(s.credited >= LONG_SESSION)
       this.save.breakUntil = this.now() + BREAK_SECONDS * 1000
     }
+    // a finished session answers the party's requests to focus with you
+    const focusAsks = complete ? this.asks.filter((a) => a.kind === 'focus') : []
     this.persist()
     this.emit({ type: 'sessionEnd', minutes: s.granted, complete, berries, balls, capped })
+    for (const a of focusAsks) this.payAsk(a)
+    if (complete && s.credited >= 10) this.rollAsk()
     // the old end-of-session visitor is now a minor extra; passers-by are the main way in
     if (complete && Math.random() < FRIENDLY_VISIT_CHANCE) this.requestVisit(s.length && s.length >= LONG_SESSION ? RARE_LONG : 1, this.lure(s))
   }
@@ -1565,6 +1772,39 @@ export class Game {
   canGiveMon(id: string) {
     const r = this.roleOf(id)
     return !this.save.session && !this.isPartner(id) && r !== 'expedition' && !(r === 'party' && this.save.party.length <= 1)
+  }
+  /**
+   * Can this one be released (Paul, 2026-12-07: "lets allow relase")? Never your partner, a
+   * guardian, the last in the party, one away on a trip, or during a session.
+   */
+  canRelease(id: string) {
+    const m = this.mon(id)
+    return !!m && !this.species(m.dex)?.guardian && this.canGiveMon(id)
+  }
+  /** Let one of yours go. It leaves a few shells as thanks; its Pokédex entry stays caught. */
+  release(id: string) {
+    const m = this.mon(id)
+    if (!m || !this.canRelease(id)) return null
+    const shells = Math.max(1, Math.round(m.level / 5))
+    this.assign(id, 'box')
+    const s = this.save
+    s.mons = s.mons.filter((x) => x.id !== id)
+    for (const k of Object.keys(s.parties)) s.parties[k as IslandId] = (s.parties[k as IslandId] ?? []).filter((x) => x !== id)
+    s.asks = (s.asks ?? []).filter((a) => a.mon !== id)
+    s.shells += shells
+    this.note('other', `${this.name(m)} was released. It left ${shells} shells as thanks.`, { dex: m.dex })
+    this.persist()
+    this.emit({ type: 'partyChanged' })
+    return { mon: m, shells }
+  }
+  /** Say goodbye to a wild one waiting on the island without catching it. */
+  byeWild(id: string) {
+    const w = this.save.wild.find((x) => x.id === id)
+    if (!w || w.guide) return null
+    this.save.wild = this.save.wild.filter((x) => x !== w)
+    this.note('other', `You said goodbye to ${this.name(w.dex)}.`, { dex: w.dex })
+    this.persist()
+    return w
   }
   /** Remove what was sent, once the server has accepted it. */
   giveAway(kind: 'mon' | 'egg' | 'item', ref: string, n = 1) {
@@ -1858,7 +2098,13 @@ export class Game {
         // December snows on Home Island too (L7)
         const snowy = this.save.island === 'frost' || new Date(this.now()).getMonth() === 11
         // Ember Cove: mostly sun, some ash haze (fog), rarely rain
-        const kind: Weather = this.save.island === 'ember' ? (r < 0.12 ? 'rain' : r < 0.45 ? 'fog' : 'sun') : r < 0.45 ? (snowy ? 'snow' : 'rain') : r < 0.7 ? 'fog' : snowy ? 'snow' : 'sun'
+        const isl = this.save.island
+        const kind: Weather =
+          isl === 'ember' ? (r < 0.12 ? 'rain' : r < 0.45 ? 'fog' : 'sun')
+          : isl === 'ruin' ? (r < 0.3 ? 'rain' : r < 0.75 ? 'fog' : 'sun') // mist hangs in the ruins
+          : isl === 'storm' ? (r < 0.65 ? 'rain' : r < 0.85 ? 'fog' : 'sun') // it storms more than not
+          : isl === 'reef' ? (r < 0.15 ? 'rain' : r < 0.25 ? 'fog' : 'sun') // mostly bright
+          : r < 0.45 ? (snowy ? 'snow' : 'rain') : r < 0.7 ? 'fog' : snowy ? 'snow' : 'sun'
         this.save.weather = { kind, until: this.now() + (10 + rand() * 15) * 60 * 1000 }
         this.persist()
         this.emit({ type: 'weather', kind })
@@ -2300,7 +2546,8 @@ export class Game {
       // base odds per visit in a long session: rare about 4%, each other starter about 2%
       let w = s.rarity === 'common' ? 10 : s.rarity === 'uncommon' ? 5 * Math.sqrt(boost) : s.rarity === 'rare' ? 4 * boost : 2 * boost
       if (scarce && !lure.long) w *= RARE_LONG / 6
-      if (caughtLines.has(s.line)) w *= 0.5
+      // a line you already have comes a quarter as often (Paul, 2026-12-07: a player had three Psyducks)
+      if (caughtLines.has(s.line)) w *= OWNED_ODDS
       if (likes(s.types, WEATHER_TYPES[lure.weather])) w *= 2.5
       if (bait && likes(s.types, bait.types)) w *= 3
       for (const h of HABITATS) if (lure.habitats.includes(h.id) && likes(s.types, h.types)) w *= 2
@@ -2318,7 +2565,11 @@ export class Game {
     // a meteor shower: Clefairy comes down at night
     if (night && isMeteorWeek(this.now()) && this.species(35)) table.push({ dex: 35, w: 6, rarity: 'uncommon' })
     if (!table.length) table.push({ dex: 54, w: 1, rarity: 'common' })
-    return table
+    // never two of a species waiting at once (2026-12-07): what is already on the island or in the
+    // water is left out, unless that would leave nothing
+    const waiting = new Set([...this.save.wild, ...(this.save.sea ?? [])].map((w) => w.dex))
+    const fresh = table.filter((e) => !waiting.has(e.dex))
+    return fresh.length ? fresh : table
   }
 
   reset() {

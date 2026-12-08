@@ -295,7 +295,7 @@ export async function collectWaves(): Promise<string[]> {
 
 // ---------- stage 5: visiting and gifts (supabase/island_stage5.sql) ----------
 export interface Scene5 {
-  island: 'home' | 'frost' | 'ember'
+  island: 'home' | 'frost' | 'ember' | 'ruin' | 'storm' | 'reef'
   habitats: string[]
   decor: Record<string, string>
   /** Where each decoration stands (arrange mode); kept by the server from stage 9. */
@@ -342,18 +342,19 @@ export async function friendScene(id: string): Promise<FriendScene | string> {
     name: String(row.name ?? '').slice(0, 20),
     handle: String(row.handle ?? ''),
     party: (Array.isArray(row.party) ? row.party : []).slice(0, 3).map((p: { dex?: unknown; level?: unknown }) => ({ dex: Number(p.dex) | 0, level: Number(p.level) | 0 })).filter((p) => p.dex >= 1 && p.dex <= MAX_DEX),
-    scene: { island: sc.island === 'frost' || sc.island === 'ember' ? sc.island : 'home', habitats: Array.isArray(sc.habitats) ? sc.habitats.map(String) : [], decor: sc.decor && typeof sc.decor === 'object' ? (sc.decor as Record<string, string>) : {}, pos: cleanPos(sc.pos) },
+    scene: { island: (['frost', 'ember', 'ruin', 'storm', 'reef'] as const).includes(sc.island as never) ? (sc.island as Scene5['island']) : 'home', habitats: Array.isArray(sc.habitats) ? sc.habitats.map(String) : [], decor: sc.decor && typeof sc.decor === 'object' ? (sc.decor as Record<string, string>) : {}, pos: cleanPos(sc.pos) },
     studying: row.studying === true,
   }
 }
-/** A friend's decoration positions, whole pixels inside the window; anything else is dropped. */
+/** A friend's decoration, habitat and nest positions, whole pixels inside the window; anything else is dropped. */
 function cleanPos(p: unknown): Record<string, { x: number; y: number }> {
   const out: Record<string, { x: number; y: number }> = {}
   if (!p || typeof p !== 'object') return out
   for (const [k, v] of Object.entries(p as Record<string, { x?: unknown; y?: unknown }>)) {
     const x = Number(v?.x)
     const y = Number(v?.y)
-    if (/^[a-i]$/.test(k) && Number.isInteger(x) && Number.isInteger(y) && x >= 0 && x < 240 && y >= 0 && y < 180) out[k] = { x, y }
+    // decoration spots, and the habitats' and nest's (they move too, 2026-12-07)
+    if (/^([a-i]|hab:(grass|pond|rocks|cave|spring|shrine|moss|tower|coral)|nest)$/.test(k) && Number.isInteger(x) && Number.isInteger(y) && x >= 0 && x < 240 && y >= 0 && y < 180) out[k] = { x, y }
   }
   return out
 }

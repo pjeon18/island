@@ -1,0 +1,336 @@
+{
+ "v": 1,
+ "id": "weather-tower",
+ "name": "Weather Tower",
+ "theme": "tower",
+ "w": 64,
+ "h": 44,
+ "dark": 0.7,
+ "pieces": [
+  {
+   "id": "enthjxj",
+   "type": "room",
+   "x": 26,
+   "y": 35,
+   "w": 12,
+   "h": 7
+  },
+  {
+   "id": "qi3ogz5",
+   "type": "room",
+   "x": 31,
+   "y": 27,
+   "w": 2,
+   "h": 9
+  },
+  {
+   "id": "kok16zv",
+   "type": "cavern",
+   "x": 18,
+   "y": 19,
+   "w": 14,
+   "h": 10
+  },
+  {
+   "id": "0mwufxb",
+   "type": "pond",
+   "x": 21,
+   "y": 22,
+   "w": 3,
+   "h": 2
+  },
+  {
+   "id": "v932byv",
+   "type": "room",
+   "x": 31,
+   "y": 23,
+   "w": 10,
+   "h": 2
+  },
+  {
+   "id": "7s6ehog",
+   "type": "room",
+   "x": 40,
+   "y": 18,
+   "w": 12,
+   "h": 10
+  },
+  {
+   "id": "fqrclri",
+   "type": "wall",
+   "x": 44,
+   "y": 21,
+   "w": 2,
+   "h": 3
+  },
+  {
+   "id": "1qzj865",
+   "type": "room",
+   "x": 22,
+   "y": 13,
+   "w": 2,
+   "h": 7
+  },
+  {
+   "id": "ufrdl1e",
+   "type": "room",
+   "x": 8,
+   "y": 6,
+   "w": 16,
+   "h": 9
+  },
+  {
+   "id": "rbfqfoe",
+   "type": "grass",
+   "x": 10,
+   "y": 8,
+   "w": 4,
+   "h": 3
+  },
+  {
+   "id": "qh3av90",
+   "type": "room",
+   "x": 23,
+   "y": 9,
+   "w": 14,
+   "h": 2
+  },
+  {
+   "id": "ric7phk",
+   "type": "room",
+   "x": 46,
+   "y": 10,
+   "w": 2,
+   "h": 9
+  },
+  {
+   "id": "qdlmtt7",
+   "type": "cavern",
+   "x": 36,
+   "y": 1,
+   "w": 22,
+   "h": 10
+  },
+  {
+   "id": "ns26lrw",
+   "type": "pond",
+   "x": 50,
+   "y": 3,
+   "w": 3,
+   "h": 2
+  }
+ ],
+ "props": [
+  {
+   "id": "bqcab69",
+   "kind": "torch",
+   "x": 27,
+   "y": 35
+  },
+  {
+   "id": "m64p2g1",
+   "kind": "torch",
+   "x": 36,
+   "y": 35
+  },
+  {
+   "id": "58z6tno",
+   "kind": "rock",
+   "x": 19,
+   "y": 27
+  },
+  {
+   "id": "vmizwdi",
+   "kind": "torch",
+   "x": 29,
+   "y": 20
+  },
+  {
+   "id": "aeq1kdf",
+   "kind": "torch",
+   "x": 41,
+   "y": 18
+  },
+  {
+   "id": "y6spsc3",
+   "kind": "torch",
+   "x": 50,
+   "y": 18
+  },
+  {
+   "id": "lkr2aqx",
+   "kind": "rock",
+   "x": 51,
+   "y": 26
+  },
+  {
+   "id": "v9upctn",
+   "kind": "torch",
+   "x": 9,
+   "y": 6
+  },
+  {
+   "id": "wlavyf4",
+   "kind": "torch",
+   "x": 22,
+   "y": 6
+  },
+  {
+   "id": "r6mp6af",
+   "kind": "rock",
+   "x": 9,
+   "y": 13
+  },
+  {
+   "id": "qfjzczb",
+   "kind": "torch",
+   "x": 38,
+   "y": 2
+  },
+  {
+   "id": "ttof7jy",
+   "kind": "torch",
+   "x": 56,
+   "y": 2
+  },
+  {
+   "id": "u5jsjc6",
+   "kind": "torch",
+   "x": 44,
+   "y": 9
+  },
+  {
+   "id": "16i76bo",
+   "kind": "rock",
+   "x": 57,
+   "y": 8
+  }
+ ],
+ "entities": [
+  {
+   "id": "fbcixgy",
+   "kind": "start",
+   "x": 32,
+   "y": 38
+  },
+  {
+   "id": "29db8p5",
+   "kind": "enemy",
+   "x": 22,
+   "y": 25,
+   "dex": 309,
+   "level": 74
+  },
+  {
+   "id": "qa3e68f",
+   "kind": "enemy",
+   "x": 27,
+   "y": 21,
+   "dex": 100,
+   "level": 74
+  },
+  {
+   "id": "7e4qeqp",
+   "kind": "enemy",
+   "x": 25,
+   "y": 26,
+   "dex": 417,
+   "level": 75
+  },
+  {
+   "id": "no35ye4",
+   "kind": "enemy",
+   "x": 43,
+   "y": 20,
+   "dex": 311,
+   "level": 75
+  },
+  {
+   "id": "scmejvq",
+   "kind": "enemy",
+   "x": 48,
+   "y": 25,
+   "dex": 312,
+   "level": 75
+  },
+  {
+   "id": "tia4d5r",
+   "kind": "enemy",
+   "x": 49,
+   "y": 21,
+   "dex": 595,
+   "level": 76
+  },
+  {
+   "id": "gn5s7s3",
+   "kind": "enemy",
+   "x": 13,
+   "y": 11,
+   "dex": 333,
+   "level": 76
+  },
+  {
+   "id": "33h9mtf",
+   "kind": "enemy",
+   "x": 18,
+   "y": 9,
+   "dex": 278,
+   "level": 76
+  },
+  {
+   "id": "4bs3e62",
+   "kind": "enemy",
+   "x": 11,
+   "y": 12,
+   "dex": 227,
+   "level": 77
+  },
+  {
+   "id": "rynnefj",
+   "kind": "enemy",
+   "x": 40,
+   "y": 5,
+   "dex": 310,
+   "level": 78
+  },
+  {
+   "id": "7qxi6rh",
+   "kind": "enemy",
+   "x": 45,
+   "y": 8,
+   "dex": 596,
+   "level": 78
+  },
+  {
+   "id": "xo55zbk",
+   "kind": "enemy",
+   "x": 53,
+   "y": 8,
+   "dex": 334,
+   "level": 79
+  },
+  {
+   "id": "a52ztj0",
+   "kind": "enemy",
+   "x": 41,
+   "y": 3,
+   "dex": 101,
+   "level": 79
+  },
+  {
+   "id": "wyuhvau",
+   "kind": "boss",
+   "x": 48,
+   "y": 5,
+   "dex": 462,
+   "level": 82
+  },
+  {
+   "id": "vzhmasq",
+   "kind": "exit",
+   "x": 54,
+   "y": 5
+  }
+ ],
+ "paint": {}
+}

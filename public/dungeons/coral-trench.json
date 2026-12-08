@@ -1,0 +1,340 @@
+{
+ "v": 1,
+ "id": "coral-trench",
+ "name": "Coral Trench",
+ "theme": "reef",
+ "w": 64,
+ "h": 44,
+ "dark": 0.72,
+ "pieces": [
+  {
+   "id": "xezyex1",
+   "type": "cavern",
+   "x": 3,
+   "y": 4,
+   "w": 12,
+   "h": 11
+  },
+  {
+   "id": "rdrgdsj",
+   "type": "room",
+   "x": 14,
+   "y": 8,
+   "w": 8,
+   "h": 2
+  },
+  {
+   "id": "pr16umx",
+   "type": "cavern",
+   "x": 21,
+   "y": 3,
+   "w": 18,
+   "h": 17
+  },
+  {
+   "id": "1bz99nf",
+   "type": "pond",
+   "x": 25,
+   "y": 7,
+   "w": 10,
+   "h": 8
+  },
+  {
+   "id": "d02is5d",
+   "type": "room",
+   "x": 29,
+   "y": 19,
+   "w": 2,
+   "h": 8
+  },
+  {
+   "id": "9ik40vs",
+   "type": "room",
+   "x": 38,
+   "y": 10,
+   "w": 9,
+   "h": 2
+  },
+  {
+   "id": "tqqzpt4",
+   "type": "cavern",
+   "x": 20,
+   "y": 26,
+   "w": 16,
+   "h": 12
+  },
+  {
+   "id": "9zhkken",
+   "type": "pond",
+   "x": 24,
+   "y": 29,
+   "w": 5,
+   "h": 4
+  },
+  {
+   "id": "659o2v2",
+   "type": "grass",
+   "x": 30,
+   "y": 33,
+   "w": 4,
+   "h": 2
+  },
+  {
+   "id": "1i9mpfl",
+   "type": "cavern",
+   "x": 45,
+   "y": 4,
+   "w": 14,
+   "h": 12
+  },
+  {
+   "id": "v9fupxq",
+   "type": "grass",
+   "x": 48,
+   "y": 6,
+   "w": 4,
+   "h": 3
+  },
+  {
+   "id": "mb0y07n",
+   "type": "room",
+   "x": 51,
+   "y": 15,
+   "w": 2,
+   "h": 8
+  },
+  {
+   "id": "yrvd5rx",
+   "type": "room",
+   "x": 35,
+   "y": 30,
+   "w": 10,
+   "h": 2
+  },
+  {
+   "id": "i67nfrp",
+   "type": "cavern",
+   "x": 43,
+   "y": 22,
+   "w": 18,
+   "h": 17
+  },
+  {
+   "id": "yz21tbi",
+   "type": "pond",
+   "x": 54,
+   "y": 33,
+   "w": 4,
+   "h": 3
+  }
+ ],
+ "props": [
+  {
+   "id": "c145aez",
+   "kind": "crystal",
+   "x": 5,
+   "y": 5
+  },
+  {
+   "id": "732pgoj",
+   "kind": "crystal",
+   "x": 13,
+   "y": 13
+  },
+  {
+   "id": "j7g3f9c",
+   "kind": "rock",
+   "x": 22,
+   "y": 4
+  },
+  {
+   "id": "aioctiq",
+   "kind": "crystal",
+   "x": 37,
+   "y": 17
+  },
+  {
+   "id": "71hget7",
+   "kind": "crystal",
+   "x": 22,
+   "y": 35
+  },
+  {
+   "id": "myqoaa8",
+   "kind": "rock",
+   "x": 34,
+   "y": 27
+  },
+  {
+   "id": "t3rup47",
+   "kind": "crystal",
+   "x": 47,
+   "y": 5
+  },
+  {
+   "id": "p9pb0td",
+   "kind": "rock",
+   "x": 57,
+   "y": 13
+  },
+  {
+   "id": "bm50fqo",
+   "kind": "crystal",
+   "x": 45,
+   "y": 24
+  },
+  {
+   "id": "1xo5cv0",
+   "kind": "crystal",
+   "x": 59,
+   "y": 24
+  },
+  {
+   "id": "xzmas6e",
+   "kind": "crystal",
+   "x": 46,
+   "y": 37
+  },
+  {
+   "id": "n5mtmo3",
+   "kind": "rock",
+   "x": 59,
+   "y": 37
+  }
+ ],
+ "entities": [
+  {
+   "id": "oqsg5lo",
+   "kind": "start",
+   "x": 8,
+   "y": 9
+  },
+  {
+   "id": "50djzdn",
+   "kind": "enemy",
+   "x": 23,
+   "y": 16,
+   "dex": 370,
+   "level": 84
+  },
+  {
+   "id": "bj0ddlz",
+   "kind": "enemy",
+   "x": 36,
+   "y": 15,
+   "dex": 120,
+   "level": 84
+  },
+  {
+   "id": "2uhfkvm",
+   "kind": "enemy",
+   "x": 34,
+   "y": 5,
+   "dex": 456,
+   "level": 85
+  },
+  {
+   "id": "l73ctyx",
+   "kind": "enemy",
+   "x": 23,
+   "y": 5,
+   "dex": 170,
+   "level": 85
+  },
+  {
+   "id": "v2kgafr",
+   "kind": "enemy",
+   "x": 23,
+   "y": 34,
+   "dex": 341,
+   "level": 85
+  },
+  {
+   "id": "fw0h9ny",
+   "kind": "enemy",
+   "x": 32,
+   "y": 29,
+   "dex": 209,
+   "level": 86
+  },
+  {
+   "id": "wt1fd4m",
+   "kind": "enemy",
+   "x": 28,
+   "y": 35,
+   "dex": 366,
+   "level": 86
+  },
+  {
+   "id": "x82mux4",
+   "kind": "enemy",
+   "x": 50,
+   "y": 11,
+   "dex": 688,
+   "level": 86
+  },
+  {
+   "id": "b0pzcyc",
+   "kind": "enemy",
+   "x": 55,
+   "y": 8,
+   "dex": 690,
+   "level": 87
+  },
+  {
+   "id": "3edqmev",
+   "kind": "enemy",
+   "x": 48,
+   "y": 13,
+   "dex": 458,
+   "level": 87
+  },
+  {
+   "id": "xrvcqur",
+   "kind": "enemy",
+   "x": 47,
+   "y": 27,
+   "dex": 121,
+   "level": 88
+  },
+  {
+   "id": "taebog4",
+   "kind": "enemy",
+   "x": 57,
+   "y": 28,
+   "dex": 342,
+   "level": 89
+  },
+  {
+   "id": "3yq15i5",
+   "kind": "enemy",
+   "x": 48,
+   "y": 34,
+   "dex": 171,
+   "level": 89
+  },
+  {
+   "id": "latjpuu",
+   "kind": "enemy",
+   "x": 56,
+   "y": 25,
+   "dex": 691,
+   "level": 89
+  },
+  {
+   "id": "3xf6mzk",
+   "kind": "boss",
+   "x": 52,
+   "y": 30,
+   "dex": 230,
+   "level": 92
+  },
+  {
+   "id": "p0ec498",
+   "kind": "exit",
+   "x": 57,
+   "y": 31
+  }
+ ],
+ "paint": {}
+}
