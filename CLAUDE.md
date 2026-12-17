@@ -4,6 +4,16 @@ This is a Pokémon collecting and leveling idle game. It lives in a small always
 
 Read `docs/GAME_DESIGN.md` first: it is the game loop and core features from Paul's interview (2026-11-11) and the build stages. Then `docs/PLAN.md` for the original plan and decision log. It holds the approved plan and the decision log. Paul makes every final call: give options with a recommendation, then wait.
 
+## Team workflow (read first)
+Island has two people. Paul (GitHub `pjeon18`) owns the game, approves every change and merges it. Caroline (`caro1inelee`) writes code and opens pull requests. See `CONTRIBUTING.md`.
+- Before building anything, read `docs/HISTORY.md` (what was tried, kept and rejected, and why) and `docs/TASTE.md` (Paul's design and writing rules). Many obvious ideas were already turned down there.
+- If you are working for Caroline, never commit to `main` and never push to it. Make a branch named `caroline/<what-it-does>` from a fresh `main`, keep one change per branch, and open a pull request into `main`. Never merge a pull request, approve one, or change the repository settings, secrets, `.github/workflows/deploy.yml` or anything under `supabase/`.
+- A push to `main` deploys to players. Only Paul's own sessions push to `main`, and only when he asks.
+- Before opening a pull request, run `npm run build` and try the change in the browser. Attach a screenshot for anything visible. List any choice Paul hasn't approved under "Decisions for Paul" in the template.
+- Paul makes every product, design and copy call. Offer options with a recommendation and wait. Don't invent story, theme or names.
+- When Paul decides something, add a dated line to `docs/HISTORY.md`, and update this file if the code changes.
+- Never commit `.env`. Never put personal details (emails, real names other than credits) in code, docs or commits.
+
 ## State
 - **T0, the motion study, is built** (2026-11-11).
   - The island idles with Bulbasaur, Charmander and Squirtle.
